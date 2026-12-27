@@ -179,7 +179,7 @@
     var cs = global.getComputedStyle(placa);
     var libre = placa.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - PX.anchoTexto(sonda);
     placa.removeChild(sonda);
-    barra = { clave: clave, ancho: Math.max(14, Math.min(ideal, Math.floor(libre / u.px) - 2)) };
+    barra = { clave: clave, ancho: Math.max(8, Math.min(ideal, Math.floor(libre / u.px) - 2)) };
     return barra.ancho;
   }
 
@@ -398,6 +398,7 @@
   function rotular(html, corto) {
     var r = document.querySelector('#escena .rotulo');
     if (!r || !escena.spec) return;
+    escena.dice = [html, corto];
     r.innerHTML = '<h3>' + escapeHtml(escena.spec.nombre) + '</h3><div class="linea">' + html + '</div>';
     if (corto && PX.anchoTexto(r.lastChild) > r.lastChild.getBoundingClientRect().width) r.lastChild.innerHTML = corto;
     /* Si el nombre no cabe: letra mas pequena, y si tampoco, solo la primera palabra (el titulo del
@@ -440,6 +441,14 @@
       c.classList.toggle('tapado', c !== chip && c.offsetTop === chip.offsetTop && ahi);
     });
     colocarTablero();
+  }
+
+  /* Con otro tamano de pantalla el nombre puede caber entero (o dejar de caber) y las barras miden otra cosa. */
+  function reponerEscena() {
+    if (!escena.spec) return;
+    colocarEscena();
+    if (escena.spec.gusano) rotular(escena.dice[0], escena.dice[1]);
+    else rotular(barraMonstruo(escena.spec));
   }
 
   function quitarEscena() {
@@ -562,10 +571,10 @@
     var junto = -9;
     var aparte = 4;
     function total() { return n * SPR.ANCHO + pegadas * junto + sueltas * aparte; }
-    while (total() > libre && (junto > -23 || aparte > -23)) {
+    while (total() > libre && (junto > -25 || aparte > -25)) {
       if (junto > -20) junto -= 1;
-      if (total() > libre && aparte > -23) aparte -= 1;
-      else if (junto <= -20 && junto > -23) junto -= 1;
+      if (total() > libre && aparte > -25) aparte -= 1;
+      else if (junto <= -20 && junto > -25) junto -= 1;
     }
     Array.prototype.forEach.call(area.children, function (c, i) {
       var pegada = i && grupos[i] === grupos[i - 1];
@@ -765,6 +774,7 @@
       ui.articulo = null;
       ultimaVista = k;
     }
+    document.body.classList.toggle('practica', !!game.isTutorial);
     var foco = document.activeElement;
     var enMesa = foco && $('board').contains(foco);
     var claveFoco = enMesa && foco.getAttribute('data-foco');
@@ -997,8 +1007,8 @@
         (rules.monsterWounds ? ' Sus heridas se quedan.' : ''));
     }
     var motivos = [];
-    if (pend.cofreBoosted) motivos.push('+5 por el Cofre');
-    if (player.classId === 'cleptomano') motivos.push('+4 por tu clase');
+    if (pend.cofreBoosted) motivos.push('Cofre +5');
+    if (player.classId === 'cleptomano') motivos.push('tu clase +4');
 
     acciones([
       { texto: 'Combatir', icono: 'picas', num: prev ? prev.damage : '', lleno: !!s.at, off: !s.at, foco: 'combatir', ancho: true, fn: function () {
@@ -1610,7 +1620,7 @@
     barra.clave = '';
     renderFriso();
     renderMesa();
-    colocarEscena();
+    reponerEscena();
     renderLog();
   });
 

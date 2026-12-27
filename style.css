@@ -48,7 +48,8 @@
 
   --margen-izq: max(calc(var(--px) * 6), env(safe-area-inset-left, 0px));
   --margen-der: max(calc(var(--px) * 6), env(safe-area-inset-right, 0px));
-  --margen-aba: max(calc(var(--px) * 4), env(safe-area-inset-bottom, 0px));
+  /* La raya de inicio del iPhone ocupa los 13 px de abajo; el margen que pide el sistema es mas holgado. */
+  --margen-aba: max(calc(var(--px) * 4), calc(env(safe-area-inset-bottom, 0px) - 4px));
 
   /* Esquinas con un pixel menos */
   --mella: polygon(
@@ -59,7 +60,7 @@
 }
 
 /* Dedos en vez de raton: botones mas altos. */
-.compacto { --boton: calc(var(--px) * 20); }
+.compacto { --boton: max(calc(var(--px) * 17), min(calc(var(--px) * 20), 44px)); }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -274,29 +275,29 @@ button { cursor: pointer; }
 .par > * { flex: 1; }
 #app-version { position: absolute; top: calc(env(safe-area-inset-top, 0px) + var(--px) * 10); right: var(--margen-der); color: var(--tenue-en-barro); }
 
-.apaisado #setup-mesa { grid-template-columns: 1fr 1.25fr 1fr; align-items: start; }
+.apaisado #setup-mesa { grid-template-columns: 1fr 1.25fr 1fr; align-items: start; padding-top: calc(var(--px) * 3); }
+.apaisado #setup-friso:not([data-n="2"]) #titulo { padding-top: calc(var(--px) * 3); }
 .apaisado #setup-friso[data-n="2"] { display: grid; grid-template: auto 1fr / 1fr; }
 .apaisado #setup-friso[data-n="2"] .lenguas { grid-area: 1 / 1; }
 .apaisado #setup-friso[data-n="2"] #titulo { grid-area: 2 / 1; justify-self: center; align-self: start; width: calc(var(--px) * 170); padding-inline: 0; }
 .apaisado #setup-friso[data-n="2"] #titulo .the { width: 100%; padding-left: calc(var(--px) * 9); }
 .apaisado #setup-friso[data-n="2"] #player-forms { grid-area: 2 / 1; grid-template-columns: 1fr calc(var(--px) * 150) 1fr; }
-.apaisado #setup-friso[data-n="2"] .figura { min-height: calc(var(--px) * 106); }
-.apaisado.compacto #setup-friso[data-n="2"] .figura { min-height: calc(var(--px) * 70); }
+.apaisado #setup-friso[data-n="2"] .figura { min-height: calc(var(--px) * 70); }
 .apaisado #setup-friso[data-n="2"] .prep-tablero { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; margin-bottom: 0; }
 .vertical #titulo .the { width: 100%; text-align: center; margin-bottom: calc(var(--px) * -1); }
 /* Telefono en horizontal con 3 o mas: el rotulo pasa a una linea para que quepan los botones. */
-.apaisado.compacto #setup-friso:not([data-n="2"]) #titulo { padding-top: calc(var(--px) * 3); }
 .apaisado.compacto #setup-friso:not([data-n="2"]) #titulo .spr { display: none; }
 .apaisado.compacto #setup-friso:not([data-n="2"]) #titulo .the::after { content: ' Volatile Arena'; }
 .apaisado.compacto #setup-friso:not([data-n="2"]) .figura { min-height: calc(var(--px) * 58); }
 .apaisado.compacto #setup-mesa { padding-top: calc(var(--px) * 2); }
+.apaisado.compacto:not(.justo) #setup-mesa { grid-template-columns: 1.3fr 1.2fr 1fr; column-gap: calc(var(--px) * 8); }
 .justo #setup-mesa { grid-template-columns: 1.5fr 1.1fr 1fr; column-gap: calc(var(--px) * 7); }
 .estrecho #setup-mesa { grid-template-columns: minmax(0, 1fr) min-content auto; column-gap: calc(var(--px) * 4); }
 .estrecho .tramo span { padding-inline: calc(var(--px) * 2); }
-.justo .prep-ficha { display: grid; grid-template-columns: 1fr auto; align-content: start; }
-.justo .prep-ficha > p { grid-column: 1 / -1; }
-.justo .prep-ficha > .ficha-de { grid-area: 1 / 2; align-self: center; margin: 0; white-space: nowrap; }
-.justo .ficha-de span, .justo .si-cabe { display: none; }
+.apaisado.compacto .prep-ficha { display: grid; grid-template-columns: 1fr auto; align-content: start; }
+.apaisado.compacto .prep-ficha > p { grid-column: 1 / -1; }
+.apaisado.compacto .prep-ficha > .ficha-de { grid-area: 1 / 2; align-self: center; margin: 0; white-space: nowrap; }
+.apaisado.compacto .ficha-de span, .justo .si-cabe { display: none; }
 .justo #lbl-duracion { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .justo .tramos { flex: 1; justify-content: space-between; }
 .justo [data-cols="5"] .name-input, .justo [data-cols="6"] .name-input { font: var(--texto)/1 'Arena Texto'; }
@@ -410,7 +411,11 @@ button { cursor: pointer; }
   min-height: 0;
 }
 .apaisado #board {
-  grid-template-columns: minmax(calc(var(--px) * 66), 1fr) minmax(calc(var(--px) * 186), 2.7fr) minmax(calc(var(--px) * 76), 1.1fr);
+  /* Lo menos que miden Reglas y Compendio juntos, y el nombre mas largo de la Tienda. Si cambian,
+     cambia tambien anchoMesa en pixel.js. */
+  --ayudas: calc(var(--tx) * 98 + var(--px) * 11);
+  --acciones: max(calc(var(--px) * 76), calc(var(--tx) * 101));
+  grid-template-columns: minmax(var(--ayudas), 1fr) minmax(calc(var(--px) * 186), 2.7fr) minmax(var(--acciones), 1.1fr);
 }
 /* Todo cabe sin desplazarse; si en alguna pantalla no cupiera, que se pueda alcanzar. */
 .apaisado #game-screen { height: 100vh; height: 100dvh; overflow: hidden auto; }
@@ -565,8 +570,11 @@ button { cursor: pointer; }
 
 /* ---------- Telefono en horizontal ---------- */
 
-.apaisado.compacto #friso { --alto-fig: calc(var(--px) * 62); }
 .apaisado.compacto .con-coach #log-panel { display: none; }
+/* En la practica la columna del buho es mas ancha, para que el consejo quepa en menos renglones.
+   Lo es toda la partida, no solo cuando habla: que la mano no salte de un turno a otro. */
+.apaisado.compacto:not(.justo) .practica #board:not([data-vista="shop"]) { grid-template-columns: minmax(max(calc(var(--px) * 82), var(--ayudas)), 1fr) minmax(calc(var(--px) * 164), 2.7fr) minmax(var(--acciones), 1fr); }
+.apaisado.compacto .articulo { padding-top: calc(var(--px) * 1); }
 /* Los botones que pueden comparten fila, y en la Tienda la cronica deja su sitio a la explicacion
    de cada objeto. */
 .apaisado.compacto #controls { flex-flow: row wrap; align-content: flex-start; }
@@ -876,7 +884,8 @@ button { cursor: pointer; }
 .grieta { position: absolute; left: 0; top: 0; width: calc(var(--w) * var(--px)); height: calc(var(--h) * var(--px)); fill: var(--negro); }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+  /* Sin transiciones, no «muy cortas»: una de .01ms en * hace que cada cambio de tamano se mida con el valor viejo. */
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition: none !important; }
   .fx-num { animation: none !important; margin-top: calc(var(--px) * -8); }
   .fx-cartel { animation: none !important; }
 }

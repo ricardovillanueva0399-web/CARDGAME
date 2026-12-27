@@ -12,34 +12,83 @@
   var actual = { px: 0, tx: 0, apaisado: true, amplia: false, pequena: false };
   var oyentes = [];
 
-  /* Muescas del telefono: el ancho util es el que queda entre ellas. */
+  /* Muescas y raya de inicio del telefono: lo util es lo que queda entre ellas. */
   function margenesSeguros() {
     var sonda = doc.createElement('div');
-    sonda.style.cssText = 'position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)';
+    sonda.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
     doc.body.appendChild(sonda);
     var cs = global.getComputedStyle(sonda);
-    var total = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    var m = {
+      lados: (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0),
+      arriba: parseFloat(cs.paddingTop) || 0,
+      abajo: parseFloat(cs.paddingBottom) || 0
+    };
     sonda.parentNode.removeChild(sonda);
-    return total;
+    return m;
   }
 
-  /* La partida entera cabe en 350 x 195 pixeles de dibujo en horizontal y 190 x 330 en vertical.
-     El ancho sale de clientWidth: en un telefono, si algo se sale de la pagina, el navegador la
+  /* Ancho minimo de las tres columnas de la mesa, con sus margenes (#board en la hoja de estilos). */
+  function anchoMesa(px, tx) { return 225 * px + 98 * tx + Math.max(76 * px, 101 * tx); }
+  /* Telefono pequeno: la letra ocupa tanto como el dibujo, y las columnas se miden en letras. */
+  function esJusto(px, tx) { return tx >= px * 0.85; }
+
+  /* En horizontal hay dos repartos: el amplio, con la cronica y el botin siempre a la vista, y el
+     compacto, el del telefono. Cuando cabe cada uno depende del pixel del dibujo, del de la letra y del
+     ancho (con menos ancho, las columnas parten mas renglones). Las cuentas salen de medir todas las
+     escenas de la partida: si se cambia el reparto de la mesa hay que volver a medir. */
+  function cabeAmplio(px, tx, w, h) {
+    /* La Tienda pone el nombre de cada balda junto a sus cinco objetos: con letra gruesa pide mas ancho. */
+    return w >= Math.max(350 * px, anchoMesa(px, tx) + Math.max(0, 87 * tx - 61 * px)) &&
+      h >= Math.max(179 * px + 57 * tx, 108 * px + 158 * tx) + 0.36 * Math.max(0, 600 * tx - w);
+  }
+  function cabeCompacto(px, tx, w, h) {
+    return w >= (esJusto(px, tx) ? 300 * px + 75 * tx : anchoMesa(px, tx)) &&
+      h >= Math.max(148 * px + 61 * tx, 177 * px + 12 * tx);
+  }
+
+  /* Dibujos y letras crecen a saltos de un pixel del dispositivo.
+     abajo: margen seguro inferior; la hoja de estilos ya deja 4 pixeles de dibujo (--margen-aba). */
+  function escala(w, h, dpr, abajo) {
+    var chica = dpr < 1.2 ? 2 : Math.round((dpr >= 2.5 ? 4 / 3 : 1.5) * dpr);
+    /* La letra que acompana a un dibujo: legible, y nunca mas gorda que el. */
+    function letra(n) {
+      var t = Math.min(Math.round(Math.max(2, n / dpr / 2.4) * dpr), Math.floor(n * 0.8 + 0.001));
+      return Math.min(n, Math.max(chica, t));
+    }
+    function mayor(cabe) {
+      for (var n = Math.floor(9 * dpr); n >= minimo; n -= 1) {
+        if (cabe(n / dpr, letra(n) / dpr, w, h - Math.max(0, abajo - 4 - 4 * n / dpr))) return { px: n / dpr, tx: letra(n) / dpr };
+      }
+      return null;
+    }
+
+    var minimo = Math.ceil(1.3 * dpr);
+    var amplio = mayor(cabeAmplio);
+    if (w <= h || (h >= 560 && w < 750) || (h >= 660 && !amplio)) {
+      /* De pie (o en una ventana de escritorio casi cuadrada) la pagina se puede desplazar: aqui
+         cuenta que quepan la mano y los botones, 190 x 330 pixeles de dibujo. */
+      var m = Math.max(minimo, Math.floor(Math.min(9, w / 190, h / 330) * dpr + 0.001));
+      return { px: m / dpr, tx: letra(m) / dpr, amplia: Math.min(w, h) >= 600 };
+    }
+    var compacto = mayor(cabeCompacto) ||
+      (dpr < 1.2 ? { px: 1.5, tx: 1.5 } : { px: minimo / dpr, tx: letra(minimo) / dpr });
+    /* El amplio encoge el dibujo para caber: solo compensa si aun asi queda grande. */
+    var elegido = amplio && (amplio.px >= compacto.px || amplio.px >= 3) ? amplio : compacto;
+    elegido.apaisado = true;
+    elegido.amplia = elegido === amplio;
+    return elegido;
+  }
+
+  /* El ancho sale de clientWidth: en un telefono, si algo se sale de la pagina, el navegador la
      aleja e innerWidth e innerHeight crecen con ella. */
   function medir() {
-    var dpr = global.devicePixelRatio || 1;
     var ancho = doc.documentElement.clientWidth || global.innerWidth;
-    var w = Math.max(280, ancho - margenesSeguros());
-    var h = global.innerHeight * Math.min(1, ancho / global.innerWidth);
-    var apaisado = w > h;
-    var u = apaisado ? Math.min(w / 350, h / 195) : Math.min(w / 190, h / 330);
-    u = Math.max(1.5, Math.min(9, u));
-    var px = Math.floor(u * dpr + 0.001) / dpr;
-    var amplia = Math.min(w, h) >= 600;
-    var base = amplia ? Math.max(2, Math.round(px / 2.4)) : (dpr >= 2.5 ? 4 / 3 : 1.5);
-    var tx = amplia || dpr > 1 ? Math.round(base * dpr) / dpr : base;
-    /* Telefono pequeno en horizontal: la letra ocupa tanto como el dibujo y hay que repartir mejor. */
-    var justo = apaisado && !amplia && tx >= px * 0.85;
+    var m = margenesSeguros();
+    var w = Math.max(280, ancho - m.lados);
+    var h = global.innerHeight * Math.min(1, ancho / global.innerWidth) - m.arriba;
+    var e = escala(w, h, global.devicePixelRatio || 1, m.abajo);
+    var px = e.px, tx = e.tx, apaisado = !!e.apaisado, amplia = e.amplia;
+    var justo = apaisado && !amplia && esJusto(px, tx);
     var estrecho = justo && w / px < 400;
 
     actual = { px: px, tx: tx, apaisado: apaisado, amplia: amplia, pequena: estrecho || (!apaisado && w / tx < 230) };

@@ -99,7 +99,12 @@ plano, de siluetas y muy pocos colores: encaja con el pixel art y con el tema de
   y, debajo, crónica, mano y botones. En los teléfonos más pequeños la crónica se recorta o
   se oculta para que la mano y los botones no pierdan tamaño.
 - **Vertical, tableta y escritorio**: el mismo diseño, repartido de otra forma. Con 4 o más
-  jugadores en vertical, el friso pasa a dos filas.
+  jugadores en vertical, el friso pasa a dos filas. Una ventana de escritorio casi cuadrada
+  (media pantalla de un portátil) usa el reparto vertical.
+- **Escala**: `js/pixel.js` elige el dibujo más grande con el que la partida entera cabe en la
+  ventana, descontados la barra del navegador y los márgenes del teléfono. Sus cuentas
+  (`cabeAmplio`, `cabeCompacto`) salen de medir todas las escenas del juego: si cambia el
+  reparto de la mesa, hay que volver a medir.
 - **Muesca / isla dinámica**: `viewport-fit=cover` + `env(safe-area-inset-*)`, para que nada
   quede debajo de la muesca ni de la barra de inicio.
 - **Táctil**: sin zoom por doble toque, sin el "hover pegado" de las cartas y sin que Safari

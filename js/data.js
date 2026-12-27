@@ -16,7 +16,7 @@
       id: 'espejo',
       name: 'Espejo',
       maxHp: 40,
-      summary: 'Devuelve al atacante la cuarta parte del daño que recibe (hasta 8).',
+      summary: 'Devuelve al atacante un cuarto del daño que recibe (hasta 8).',
       drawback: 'No puede llevar escudos ni refleja a los monstruos.'
     },
     cleptomano: {
