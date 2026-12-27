@@ -1,4 +1,5 @@
-/* THE VOLATILE ARENA - datos estaticos del Marco de Diseno v3.3 */
+/* THE VOLATILE ARENA - datos estaticos del Marco de Diseno v3.3.
+   Los dibujos de cada elemento estan en sprites.js con su mismo id. */
 /* global window */
 (function (global) {
   'use strict';
@@ -7,98 +8,89 @@
     gladiador: {
       id: 'gladiador',
       name: 'Gladiador',
-      icon: '⚔️',
       maxHp: 25,
-      summary: '+3 de dano en todos sus ataques.',
-      drawback: 'HP base mas baja que el resto.'
+      summary: 'Suma +3 de daño a todos sus ataques.',
+      drawback: 'Tiene menos vida que las demás clases.'
     },
     espejo: {
       id: 'espejo',
       name: 'Espejo',
-      icon: '🪞',
       maxHp: 40,
-      summary: 'Refleja el 25% del dano recibido (max 8) al atacante.',
-      drawback: 'No puede equipar artefactos tipo Escudo. El reflejo no aplica a monstruos.'
+      summary: 'Devuelve al atacante la cuarta parte del daño que recibe (hasta 8).',
+      drawback: 'No puede llevar escudos ni refleja a los monstruos.'
     },
     cleptomano: {
       id: 'cleptomano',
-      name: 'Cleptomano',
-      icon: '🥷',
+      name: 'Cleptómano',
       maxHp: 40,
-      summary: 'Roba 1 carta al azar de la mano de un rival al inicio de su turno.',
-      drawback: 'Los monstruos tienen +4 HP contra el.'
+      summary: 'Al empezar su turno roba una carta al azar de la mano de un rival.',
+      drawback: 'Los monstruos tienen +4 HP contra esta clase.'
     },
     taumaturgo: {
       id: 'taumaturgo',
       name: 'Taumaturgo',
-      icon: '✨',
       maxHp: 40,
-      summary: 'Curaciones x1.5 (redondeado hacia abajo).',
-      drawback: 'Sus ataques hacen -4 de dano (minimo 1).'
+      summary: 'Sus curaciones valen una vez y media.',
+      drawback: 'Sus ataques hacen 4 de daño menos (mínimo 1).'
     },
     alquimista: {
       id: 'alquimista',
       name: 'Alquimista',
-      icon: '⚗️',
       maxHp: 40,
-      summary: 'Puede usar cartas negras para curar y rojas para atacar, al 70% del valor (floor).',
-      drawback: 'El 30% de penalizacion es fijo e irreducible.'
+      summary: 'Cura con cartas negras y ataca con rojas, al 70% de su valor.',
+      drawback: 'Esa pérdida del 30% no se puede evitar.'
     },
     sanguinario: {
       id: 'sanguinario',
       name: 'Sanguinario',
-      icon: '🩸',
       maxHp: 40,
-      summary: 'Recupera 1 HP por cada 5 de dano infligido (max 8 HP/turno).',
-      drawback: 'Pierde 1 HP al inicio de cada turno.'
+      summary: 'Recupera 1 HP por cada 5 de daño que hace (hasta 8 por turno).',
+      drawback: 'Pierde 1 HP al empezar cada turno.'
     }
   };
 
   /* Nivel de mano: floor de poder/curacion y si existe para curacion */
   var HAND_LEVELS = [
     { id: 'carta_suelta', name: 'Carta Suelta', rank: 0, floor: 0, healable: true, size: 1 },
-    { id: 'duo', name: 'Duo (Pareja)', rank: 1, floor: 5, healable: true, size: 2 },
-    { id: 'doble_duo', name: 'Doble Duo', rank: 2, floor: 10, healable: true, size: 4 },
+    { id: 'duo', name: 'Dúo', rank: 1, floor: 5, healable: true, size: 2 },
+    { id: 'doble_duo', name: 'Doble Dúo', rank: 2, floor: 10, healable: true, size: 4 },
     { id: 'tercia', name: 'Tercia', rank: 3, floor: 15, healable: true, size: 3 },
     { id: 'escalera', name: 'Escalera', rank: 4, floor: 21, healable: false, size: 5, fixed: 21 },
     { id: 'full_house', name: 'Full House', rank: 5, floor: 22, healable: true, size: 5 },
-    { id: 'poker', name: 'Poker (4 iguales)', rank: 6, floor: 28, healable: false, size: 4 },
-    { id: 'quinta', name: 'Quinta (5 iguales)', rank: 7, floor: 35, healable: false, size: 5 }
+    { id: 'poker', name: 'Póker', rank: 6, floor: 28, healable: false, size: 4 },
+    { id: 'quinta', name: 'Quinta', rank: 7, floor: 35, healable: false, size: 5 }
   ];
 
   var MONSTERS = {
     ladron: {
       id: 'ladron',
-      name: 'Ladron de Sombras',
-      icon: '🗡️',
+      name: 'Ladrón de Sombras',
       hp: 12,
       minRank: 3, /* Tercia+ */
       minLabel: 'Tercia+ (16+)',
       fleeHpLoss: 5,
       fleeStealsCard: true,
-      rewardDesc: '2 cartas de Botin al azar',
+      rewardDesc: '2 cartas de botín al azar',
       rewardType: 'loot2'
     },
     sombra: {
       id: 'sombra',
-      name: 'Sombra del Vacio',
-      icon: '👻',
+      name: 'Sombra del Vacío',
       hp: 30,
       minRank: 6, /* Poker+ */
-      minLabel: 'Poker+ (29+)',
+      minLabel: 'Póker+ (29+)',
       fleeHpLoss: 15,
-      rewardDesc: '1 Artefacto Elite',
+      rewardDesc: '1 artefacto',
       rewardType: 'artifact'
     },
     azazel: {
       id: 'azazel',
-      name: 'AZAZEL (Jefe)',
-      icon: '😈',
+      name: 'AZAZEL',
       hp: 45,
       minRank: 7, /* Quinta */
       minLabel: 'Quinta (36+)',
       fleeHpLoss: 28,
-      rewardDesc: '+15 HP maximo permanente',
+      rewardDesc: '+15 HP máximo para siempre, o 3 recompensas al azar',
       rewardType: 'maxhp'
     }
   };
@@ -106,57 +98,51 @@
   var EVENTS = {
     vortice: {
       id: 'vortice',
-      name: 'Vortice Temporal',
-      icon: '🌀',
+      name: 'Vórtice Temporal',
       desc: 'El orden de turnos se invierte.'
     },
     caceria: {
       id: 'caceria',
-      name: 'Llamada de la Caceria',
-      icon: '🏹',
-      desc: 'El jugador activo debe combatir inmediatamente el proximo monstruo de su mazo. No puede huir.'
+      name: 'Llamada de la Cacería',
+      desc: 'Quien la roba debe combatir al próximo monstruo de su mazo, sin poder huir.'
     },
     impuesto: {
       id: 'impuesto',
       name: 'Impuesto Revolucionario',
-      icon: '💰',
-      desc: 'El jugador activo entrega floor(monedas/2) al siguiente jugador.'
+      desc: 'Quien lo roba entrega la mitad de sus monedas al siguiente jugador.'
     },
     cofre: {
       id: 'cofre',
-      name: 'Cofre Mimetico',
-      icon: '🎁',
-      desc: 'El proximo monstruo derrotado da el doble de recompensa, pero tiene +5 HP.'
+      name: 'Cofre Mimético',
+      desc: 'El próximo monstruo derrotado da el doble de recompensa, pero tiene +5 HP.'
     },
     mercado: {
       id: 'mercado',
       name: 'Mercado Negro',
-      icon: '🃏',
-      desc: 'Todos los jugadores pasan 1 carta de su mano al jugador de su izquierda.'
+      desc: 'Cada jugador pasa una carta de su mano al de su izquierda.'
     },
     niebla: {
       id: 'niebla',
       name: 'Niebla de Guerra',
-      icon: '🌫️',
-      desc: 'Ninguna carta de Botin puede usarse hasta que pase una ronda completa.'
+      desc: 'Nadie puede usar botín hasta que pase una ronda completa.'
     }
   };
 
   var LOOT = {
-    yep: { id: 'yep', name: 'Yep!', icon: '✋', price: 3, desc: 'Cancela la ultima carta de botin o accion de un rival.' },
-    mano_fria: { id: 'mano_fria', name: 'Mano Fria', icon: '🧊', price: 3, desc: 'Tu proxima mano no puede ser robada ni cancelada.' },
-    transfusion: { id: 'transfusion', name: 'Transfusion Prohibida', icon: '💉', price: 4, desc: 'Pierdes 6 HP para robar 3 cartas. No usable con 6 HP o menos.' },
-    daga: { id: 'daga', name: 'Daga de Sacrificio', icon: '🔪', price: 5, desc: '+15 de dano base al proximo ataque. Resta 4 HP al usarla. No usable con 4 HP o menos.' },
-    espejo_roto: { id: 'espejo_roto', name: 'Espejo Roto', icon: '💔', price: 5, desc: 'Refleja el proximo ataque recibido al 50%. Se consume al activarse.' },
-    bolsa_oro: { id: 'bolsa_oro', name: 'Bolsa de Oro', icon: '🪙', price: null, desc: 'Vale 20 monedas exactas al canjearla en la Tienda.' }
+    yep: { id: 'yep', name: '¡Yep!', price: 3, desc: 'Cancela la Mano Fría o el Espejo Roto que acaba de activar un rival.' },
+    mano_fria: { id: 'mano_fria', name: 'Mano Fría', price: 3, desc: 'El próximo robo de cartas que te haga un rival no tendrá efecto.' },
+    transfusion: { id: 'transfusion', name: 'Transfusión Prohibida', price: 4, desc: 'Pierdes 6 HP y robas 3 cartas. Necesitas más de 6 HP.' },
+    daga: { id: 'daga', name: 'Daga de Sacrificio', price: 5, desc: '+15 de daño en un ataque, a cambio de 4 HP. Necesitas más de 4 HP.' },
+    espejo_roto: { id: 'espejo_roto', name: 'Espejo Roto', price: 5, desc: 'Devuelve la mitad del próximo ataque que recibas.' },
+    bolsa_oro: { id: 'bolsa_oro', name: 'Bolsa de Oro', price: null, desc: 'Se cambia por 20 monedas en la Tienda.' }
   };
 
   var ARTIFACTS = {
-    calculadora: { id: 'calculadora', name: 'Calculadora Cuantica', icon: '🧮', price: 4, desc: 'Muestra el dano/curacion exacto antes de confirmar.' },
-    reloj: { id: 'reloj', name: 'Reloj de Arena', icon: '⏳', price: 6, desc: 'Ignora el dano de un monstruo una vez cada 3 turnos.' },
-    nucleo: { id: 'nucleo', name: 'Nucleo de Acero', icon: '🛡️', price: 7, desc: '(Escudo) Reduce todo dano recibido en 3 (minimo 1). Incompatible con Espejo.', shield: true, incompatibleClass: 'espejo' },
-    anillo: { id: 'anillo', name: 'Anillo del Vampiro', icon: '💍', price: 7, desc: 'Mejora la recuperacion del Sanguinario a 1 HP por cada 4 de dano.' },
-    capa: { id: 'capa', name: 'Capa del Fenix', icon: '🔥', price: 10, desc: 'Una vez por partida: al llegar a 0 HP, revives con 12 HP.' }
+    calculadora: { id: 'calculadora', name: 'Calculadora Cuántica', price: 4, desc: 'No aporta nada: en esta versión el daño exacto ya se ve siempre.' },
+    reloj: { id: 'reloj', name: 'Reloj de Arena', price: 6, desc: 'Evita la herida de un monstruo una vez cada 3 turnos.' },
+    nucleo: { id: 'nucleo', name: 'Núcleo de Acero', price: 7, desc: 'Escudo: −3 de daño en cada ataque (mínimo 1). El Espejo no puede llevarlo.', shield: true, incompatibleClass: 'espejo' },
+    anillo: { id: 'anillo', name: 'Anillo del Vampiro', price: 7, desc: 'El Sanguinario recupera 1 HP por cada 4 de daño, en vez de cada 5.' },
+    capa: { id: 'capa', name: 'Capa del Fénix', price: 10, desc: 'La primera vez que llegas a 0 HP, vuelves con 12.' }
   };
 
   /*
@@ -192,23 +178,24 @@
    */
   var DURATIONS = {
     rapida: {
-      id: 'rapida', name: 'Rapida (reglas originales v3.3)', hpMult: 1, penaltyMult: 1, monsterHpMult: 1,
+      id: 'rapida', name: 'Rápida', hpMult: 1, penaltyMult: 1, monsterHpMult: 1,
       monstersWait: false, monsterWounds: false,
-      desc: 'HP y monstruos originales: casi imposibles de vencer y un par de malos encuentros te eliminan.'
+      desc: 'Reglas originales: poca vida y monstruos casi invencibles.'
     },
     normal: {
       id: 'normal', name: 'Normal', hpMult: 1.5, penaltyMult: 0.5, monsterHpMult: 0.5,
       monstersWait: true, monsterWounds: true,
-      desc: 'HP x1.5. Monstruos con la mitad de HP y de dano, que esperan a que completes tu mano y conservan el dano que les hagas.'
+      desc: 'Más vida y monstruos a la mitad, que conservan sus heridas.'
     },
     larga: {
       id: 'larga', name: 'Larga', hpMult: 2, penaltyMult: 0.5, monsterHpMult: 0.5,
       monstersWait: true, monsterWounds: true,
-      desc: 'HP x2. Monstruos con la mitad de HP y de dano, que esperan a que completes tu mano y conservan el dano que les hagas.'
+      desc: 'El doble de vida y monstruos a la mitad, que conservan sus heridas.'
     }
   };
   var DEFAULT_DURATION = 'normal';
 
+  function monedas(n) { return n === 1 ? '1 moneda' : n + ' monedas'; }
   function durationOf(id) { return DURATIONS[id] || DURATIONS[DEFAULT_DURATION]; }
   function classMaxHp(classId, durationId) { return Math.round(CLASSES[classId].maxHp * durationOf(durationId).hpMult); }
   function monsterPenalty(monsterId, durationId) { return Math.round(MONSTERS[monsterId].fleeHpLoss * durationOf(durationId).penaltyMult); }
@@ -229,6 +216,7 @@
     durationOf: durationOf,
     classMaxHp: classMaxHp,
     monsterPenalty: monsterPenalty,
-    monsterHp: monsterHp
+    monsterHp: monsterHp,
+    monedas: monedas
   };
 })(window);

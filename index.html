@@ -5,89 +5,109 @@
 <!-- Version publicada: cambiarla en cada entrega con tools/set-version.sh (actualiza esta
      etiqueta y todos los ?v= de abajo), para que los navegadores no mezclen archivos nuevos
      con copias viejas guardadas en cache. -->
-<meta name="va-version" content="2026.10.10-1">
+<meta name="va-version" content="2026.12.27-1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Volatile Arena</title>
-<meta name="theme-color" content="#07071a">
+<meta name="description" content="Duelo de cartas por turnos para 2 a 6 jugadores en un mismo dispositivo.">
+<meta name="theme-color" content="#181210">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Volatile Arena">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=2026.10.10-1">
+<link rel="apple-touch-icon" href="icons/arena-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/arena-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/arena-192.png">
+<link rel="preload" href="fonts/arena-texto-1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/arena-titulo-1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=2026.12.27-1">
 </head>
 <body>
-<div id="crt" aria-hidden="true">
-  <div class="crt-scanlines"></div>
-  <div class="crt-roll"></div>
-  <div class="crt-glass"></div>
-  <div class="crt-power"></div>
-</div>
 
-<div id="rotate-hint" aria-live="polite">
-  <div class="rotate-phone" aria-hidden="true"></div>
-  <p>Gira el telefono</p>
+<div id="rotate-hint">
+  <span data-spr="buho"></span>
+  <p>Gira el teléfono</p>
   <small>The Volatile Arena se juega en horizontal.</small>
 </div>
 
 <div id="app">
 
-  <header id="top-bar">
-    <h1><span class="title-flourish" aria-hidden="true">&#9876;&#65039;</span> <span class="title-text">THE VOLATILE ARENA</span> <span class="title-flourish" aria-hidden="true">&#9876;&#65039;</span></h1>
-    <span class="subtitle">Roguelite Competitivo &middot; Marco de Diseno v3.3</span>
-  </header>
+  <!-- Preparacion: los luchadores se arman sobre el mismo friso donde despues se pelea. -->
+  <section id="setup-screen" class="vaso">
+    <div id="setup-friso" class="friso">
+      <div class="lenguas" aria-hidden="true"></div>
+      <h1 id="titulo" aria-label="The Volatile Arena">
+        <span class="the" aria-hidden="true">The</span>
+        <span data-spr="t_volatile"></span>
+        <span data-spr="t_arena"></span>
+      </h1>
+      <div id="player-forms"></div>
+      <small id="app-version"></small>
+    </div>
+    <div class="rayos" aria-hidden="true"></div>
 
-  <section id="setup-screen" class="screen">
-    <h2>Preparar Partida</h2>
-    <div class="field-row">
-      <label for="player-count">Numero de jugadores</label>
-      <select id="player-count"></select>
+    <div id="setup-mesa" class="mesa">
+      <div class="prep-ficha" id="class-ficha" aria-live="polite"></div>
+
+      <div class="prep-ajustes">
+        <div class="ajuste">
+          <span class="ajuste-nombre" id="lbl-jugadores">Jugadores</span>
+          <div class="contador" role="group" aria-labelledby="lbl-jugadores">
+            <button type="button" class="btn" id="menos-jugadores" aria-label="Quitar un jugador">−</button>
+            <output id="player-count" aria-live="polite">2</output>
+            <button type="button" class="btn" id="mas-jugadores" aria-label="Añadir un jugador">+</button>
+          </div>
+        </div>
+        <div class="ajuste">
+          <span class="ajuste-nombre" id="lbl-duracion">Duración</span>
+          <div class="tramos" id="duration-select" role="radiogroup" aria-labelledby="lbl-duracion"></div>
+        </div>
+        <p id="duration-desc" class="nota"></p>
+      </div>
+
+      <div class="prep-acciones">
+        <button type="button" id="start-game-btn" class="btn btn-lleno">Empezar</button>
+        <button type="button" id="start-tutorial-btn" class="btn" aria-label="Practicar contra la IA"><span>Practicar<span class="si-cabe"> contra la IA</span></span></button>
+        <div class="par">
+          <button type="button" id="how-to-play-btn" class="btn btn-mudo">Reglas</button>
+          <button type="button" id="compendium-btn" class="btn btn-mudo">Compendio</button>
+        </div>
+      </div>
     </div>
-    <div class="field-row">
-      <label for="duration-select">Duracion</label>
-      <select id="duration-select"></select>
-      <span id="duration-desc" class="field-note"></span>
-    </div>
-    <div id="player-forms"></div>
-    <div class="field-row">
-      <button id="start-game-btn" class="btn btn-primary">Iniciar Partida</button>
-      <button id="how-to-play-btn" class="btn">Como jugar</button>
-      <button id="compendium-btn" class="btn">Compendio</button>
-    </div>
-    <p class="hint">Local, pasar y jugar. Cada jugador vera su mano solo cuando le toque.</p>
-    <hr class="divider">
-    <h3>Aprender jugando</h3>
-    <p class="hint">Usa el nombre y la clase del Jugador 1 de arriba y juega una partida guiada contra una IA: ella juega sus turnos sola y el juego te va diciendo que hacer en los tuyos.</p>
-    <button id="start-tutorial-btn" class="btn">Modo Tutorial (vs IA)</button>
-    <p id="app-version" class="app-version"></p>
   </section>
 
-  <section id="game-screen" class="screen screen-game" hidden>
+  <!-- Partida: arriba el friso (lo publico), abajo el barniz negro (tu mano). -->
+  <section id="game-screen" class="vaso" hidden>
+    <div id="friso" class="friso">
+      <div class="lenguas" aria-hidden="true"></div>
+      <div id="grietas" aria-hidden="true"></div>
+      <div id="players-bar"></div>
+      <div id="escena"></div>
+    </div>
+    <div class="rayos" aria-hidden="true"></div>
 
-    <div id="players-bar"></div>
-
-    <div id="board">
-      <div id="action-panel">
-        <div id="phase-banner"></div>
+    <div id="board" class="mesa">
+      <aside id="side-panel">
         <div id="coach-panel" hidden></div>
+        <section id="log-panel" aria-label="Crónica de la partida">
+          <h2>Crónica</h2>
+          <div id="log-list" role="log" tabindex="0"></div>
+        </section>
+        <div class="par ayudas">
+          <button type="button" id="how-to-play-btn-game" class="btn btn-mudo">Reglas</button>
+          <button type="button" id="compendium-btn-game" class="btn btn-mudo">Compendio</button>
+        </div>
+      </aside>
+
+      <div id="action-panel">
+        <h2 id="phase-banner"></h2>
+        <p id="detalle"></p>
         <div id="hand-area"></div>
-        <div id="controls"></div>
         <div id="loot-bar"></div>
       </div>
 
-      <aside id="side-panel">
-        <div id="log-panel"><div id="log-list"></div></div>
-        <div class="side-buttons">
-          <button id="how-to-play-btn-game" class="btn btn-small">Como jugar</button>
-          <button id="compendium-btn-game" class="btn btn-small">Compendio</button>
-        </div>
-      </aside>
+      <div id="controls"></div>
     </div>
-
-    <div id="overlay-root"></div>
-
   </section>
 
   <div id="tutorial-root"></div>
@@ -95,22 +115,23 @@
 
 </div>
 
-<script src="js/data.js?v=2026.10.10-1"></script>
-<script src="js/deck.js?v=2026.10.10-1"></script>
-<script src="js/hands.js?v=2026.10.10-1"></script>
-<script src="js/combat.js?v=2026.10.10-1"></script>
-<script src="js/events.js?v=2026.10.10-1"></script>
-<script src="js/monsters.js?v=2026.10.10-1"></script>
-<script src="js/shop.js?v=2026.10.10-1"></script>
-<script src="js/wanderers.js?v=2026.10.10-1"></script>
-<script src="js/state.js?v=2026.10.10-1"></script>
-<script src="js/tutorial.js?v=2026.10.10-1"></script>
-<script src="js/compendium.js?v=2026.10.10-1"></script>
-<script src="js/coach.js?v=2026.10.10-1"></script>
-<script src="js/ai.js?v=2026.10.10-1"></script>
-<script src="js/pixel.js?v=2026.10.10-1"></script>
-<script src="js/fx.js?v=2026.10.10-1"></script>
-<script src="js/ui.js?v=2026.10.10-1"></script>
-<script src="js/main.js?v=2026.10.10-1"></script>
+<script src="js/data.js?v=2026.12.27-1"></script>
+<script src="js/deck.js?v=2026.12.27-1"></script>
+<script src="js/hands.js?v=2026.12.27-1"></script>
+<script src="js/combat.js?v=2026.12.27-1"></script>
+<script src="js/events.js?v=2026.12.27-1"></script>
+<script src="js/monsters.js?v=2026.12.27-1"></script>
+<script src="js/shop.js?v=2026.12.27-1"></script>
+<script src="js/wanderers.js?v=2026.12.27-1"></script>
+<script src="js/state.js?v=2026.12.27-1"></script>
+<script src="js/sprites.js?v=2026.12.27-1"></script>
+<script src="js/pixel.js?v=2026.12.27-1"></script>
+<script src="js/tutorial.js?v=2026.12.27-1"></script>
+<script src="js/compendium.js?v=2026.12.27-1"></script>
+<script src="js/coach.js?v=2026.12.27-1"></script>
+<script src="js/ai.js?v=2026.12.27-1"></script>
+<script src="js/fx.js?v=2026.12.27-1"></script>
+<script src="js/ui.js?v=2026.12.27-1"></script>
+<script src="js/main.js?v=2026.12.27-1"></script>
 </body>
 </html>

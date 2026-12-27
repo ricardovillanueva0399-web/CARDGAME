@@ -30,7 +30,7 @@
     var w = D.WANDERERS.gusano;
     if (!canSpawn(game) || Math.random() >= w.chance) return false;
     game.pending = { type: 'wanderer', wandererId: w.id, playerId: player.id, need: w.feedNeed };
-    S().logMsg(game, '¡Un ' + w.name + ' sale de la tierra frente a ' + player.name + ' y le suplica comida!');
+    S().logMsg(game, 'Un ' + w.name + ' sale de la tierra y le pide comida a ' + player.name + '.');
     S().pushFx(game, { type: 'wanderer_appear', wandererId: w.id, playerId: player.id });
     return true;
   }
@@ -85,7 +85,7 @@
     if (chosen.length === 0) return { ok: false, error: 'Elige las cartas que le vas a dar.' };
     var total = sumValues(chosen);
     if (total < w.feedNeed) {
-      return { ok: false, error: 'No le alcanza: tus cartas suman ' + total + ' y necesita al menos ' + w.feedNeed + '.' };
+      return { ok: false, error: 'No le alcanza: suman ' + total + ' y pide ' + w.feedNeed + '.' };
     }
 
     chosen.forEach(function (c) {
@@ -100,10 +100,10 @@
     player.maxHp += bonus;
     player.hp += healed + bonus;
 
-    var msg = player.name + ' alimenta al ' + w.name + ' con ' + chosen.length + ' carta(s) (valor ' + total + ')';
+    var msg = player.name + ' da de comer al ' + w.name;
     if (healed > 0) msg += ': recupera ' + healed + ' HP';
-    if (bonus > 0) msg += (healed > 0 ? ' y' : ':') + ' gana +' + bonus + ' HP maximo permanente';
-    if (healed === 0 && bonus === 0) msg += ', pero ya no le cabe mas vida';
+    if (bonus > 0) msg += (healed > 0 ? ' y' : ':') + ' gana +' + bonus + ' HP máximo para siempre';
+    if (healed === 0 && bonus === 0) msg += ', pero ya no le cabe más vida';
     s.logMsg(game, msg + '.');
     s.pushFx(game, { type: 'wanderer_fed', wandererId: 'gusano', playerId: player.id, healed: healed, bonus: bonus });
 
@@ -121,12 +121,12 @@
     var bitten = 0;
     if (coinsTaken > 0) {
       player.coins -= coinsTaken;
-      s.logMsg(game, 'El ' + w.name + ' se enfurece y le arrebata ' + coinsTaken + ' Monedas a ' + player.name + ' (le quedan ' + player.coins + ').');
+      s.logMsg(game, 'El ' + w.name + ' se enfurece y le quita ' + D.monedas(coinsTaken) + ' a ' + player.name + '.');
     } else {
       /* Sin monedas que quitar, negarse no puede salir gratis: muerde. Nunca mata. */
       bitten = Math.max(0, Math.min(w.bite, player.hp - 1));
       player.hp -= bitten;
-      s.logMsg(game, 'El ' + w.name + ' se enfurece y, como ' + player.name + ' no tiene monedas, le muerde: -' + bitten + ' HP.');
+      s.logMsg(game, 'El ' + w.name + ' se enfurece y muerde a ' + player.name + ', que no tiene monedas: −' + bitten + ' HP.');
     }
     s.pushFx(game, { type: 'wanderer_angry', wandererId: 'gusano', playerId: player.id, coinsTaken: coinsTaken, bitten: bitten });
 

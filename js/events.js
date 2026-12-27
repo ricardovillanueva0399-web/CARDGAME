@@ -38,11 +38,11 @@
     switch (card.eventId) {
       case 'vortice':
         game.direction *= -1;
-        s.logMsg(game, 'Vortice Temporal: el orden de turnos se invierte.');
+        s.logMsg(game, 'Vórtice Temporal: el orden de turnos se invierte.');
         break;
 
       case 'caceria':
-        s.logMsg(game, 'Llamada de la Caceria: ' + player.name + ' debe combatir ' +
+        s.logMsg(game, 'Llamada de la Cacería: ' + player.name + ' debe combatir ' +
           (global.VA_DATA.durationOf(game.durationId).monstersWait ? 'al terminar de robar' : 'de inmediato') + '. No puede huir.');
         global.VA_MONSTERS.forceEncounter(game, player);
         break;
@@ -53,26 +53,26 @@
           var give = Math.floor(player.coins / 2);
           player.coins -= give;
           target.coins += give;
-          s.logMsg(game, 'Impuesto Revolucionario: ' + player.name + ' entrega ' + give + ' Monedas a ' + target.name + '.');
+          s.logMsg(game, 'Impuesto Revolucionario: ' + player.name + ' entrega ' + global.VA_DATA.monedas(give) + ' a ' + target.name + '.');
         }
         break;
       }
 
       case 'cofre':
         game.flags.cofreMimetico = true;
-        s.logMsg(game, 'Cofre Mimetico: el proximo monstruo derrotado dara doble recompensa, pero tiene +5 HP.');
+        s.logMsg(game, 'Cofre Mimético: el próximo monstruo tiene +5 HP y da doble recompensa.');
         break;
 
       case 'mercado': {
         var order = s.alivePlayers(game).map(function (p) { return p.id; });
         game.pending = { type: 'mercado_negro', order: order, picks: {}, cursor: 0 };
-        s.logMsg(game, 'Mercado Negro: todos los jugadores deben elegir 1 carta para pasar a su izquierda.');
+        s.logMsg(game, 'Mercado Negro: todos pasan una carta a su izquierda.');
         break;
       }
 
       case 'niebla':
         game.flags.nieblaTurnsLeft = s.alivePlayers(game).length;
-        s.logMsg(game, 'Niebla de Guerra: ninguna carta de Botin puede usarse durante la proxima ronda.');
+        s.logMsg(game, 'Niebla de Guerra: nadie puede usar botín durante una ronda.');
         break;
 
       default:
@@ -93,18 +93,18 @@
       neighbor.hand.push(card);
     });
     game.pending = null;
-    s.logMsg(game, 'Mercado Negro resuelto: las cartas elegidas pasaron a la izquierda de cada jugador.');
+    s.logMsg(game, 'Mercado Negro: las cartas elegidas cambian de mano.');
     s.resumeDraw(game);
   }
 
   function pickMercadoCard(game, playerId, cardId) {
     var s = state();
-    if (!game.pending || game.pending.type !== 'mercado_negro') return { ok: false, error: 'No hay Mercado Negro activo.' };
+    if (!game.pending || game.pending.type !== 'mercado_negro') return { ok: false, error: 'El Mercado Negro ya terminó.' };
     var pend = game.pending;
     if (pend.order[pend.cursor] !== playerId) return { ok: false, error: 'No es tu turno de elegir.' };
     var player = s.byId(game, playerId);
     var card = player.hand.filter(function (c) { return c.id === cardId; })[0];
-    if (!card) return { ok: false, error: 'Carta no encontrada en tu mano.' };
+    if (!card) return { ok: false, error: 'Esa carta ya no está en tu mano.' };
 
     player.hand = player.hand.filter(function (c) { return c.id !== cardId; });
     pend.picks[playerId] = card;
@@ -116,7 +116,7 @@
 
   function skipMercadoPlayer(game, playerId) {
     var pend = game.pending;
-    if (!pend || pend.type !== 'mercado_negro') return { ok: false, error: 'No hay Mercado Negro activo.' };
+    if (!pend || pend.type !== 'mercado_negro') return { ok: false, error: 'El Mercado Negro ya terminó.' };
     if (pend.order[pend.cursor] !== playerId) return { ok: false, error: 'No es tu turno.' };
     pend.picks[playerId] = null;
     pend.cursor += 1;
