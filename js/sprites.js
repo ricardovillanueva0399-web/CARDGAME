@@ -1,5 +1,5 @@
 /*
- * Dibujos del juego, a mano sobre rejilla de pixel. Estilo: ceramica griega de figuras negras.
+ * Dibujos del juego, sobre rejilla de pixel. Estilo: ceramica griega de figuras negras.
  *
  * Cada caracter es un pixel:
  *   #  figura: toma el color del texto (negra sobre la arcilla, arcilla sobre el barniz negro)

@@ -80,7 +80,7 @@ plano, de siluetas y muy pocos colores: encaja con el pixel art y con el tema de
 - **Cuatro colores**, los de la técnica: arcilla (`--barro`), barniz negro (`--negro`), marfil
   (`--marfil`) y púrpura (`--purpura`), más los tonos apagados para texto secundario. El
   marfil se reserva para lo que importa ahora; el púrpura, para sangre, corazones y diamantes.
-- **Dibujos hechos a mano** en `js/sprites.js`: 58 rejillas de texto donde cada carácter es un
+- **Dibujos propios** en `js/sprites.js`: 58 rejillas de texto donde cada carácter es un
   píxel (`#` figura, `o` marfil, `r` púrpura, `.` transparente). No hay emoji ni imágenes
   externas. Las incisiones no se pintan: dejan ver el fondo, como en las vasijas, y por eso la
   misma figura sirve sobre arcilla y sobre negro. Para retocar una basta con editar su texto.
