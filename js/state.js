@@ -387,11 +387,11 @@
     if (!player || !isActorNow(game, playerId, 'end_of_turn')) return { ok: false, error: 'No es el momento.' };
     var card = player.hand.filter(function (c) { return c.id === cardId; })[0];
     if (!card) return { ok: false, error: 'Carta no encontrada.' };
-    if (!isCardLoose(player.hand, card)) return { ok: false, error: 'Esa carta forma pareja: no se puede cambiar.' };
+    if (!isCardLoose(player.hand, card)) return { ok: false, error: 'Esa carta forma pareja: no se puede vender.' };
     player.hand = player.hand.filter(function (c) { return c.id !== cardId; });
     player.deck.discardPile.push(card);
     player.coins += card.value;
-    logMsg(game, player.name + ' cambia una carta suelta por ' + D.monedas(card.value) + '.');
+    logMsg(game, player.name + ' vende una carta suelta por ' + D.monedas(card.value) + '.');
     return { ok: true };
   }
 
