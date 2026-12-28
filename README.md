@@ -20,8 +20,8 @@ y abrir `http://localhost:8000/`.
 
 ```
 index.html          Punto de entrada
-style.css           Estilos (tema tele CRT + RPG pixel, responsive)
-fonts/              Fuentes pixel incluidas (Press Start 2P y VT323, licencia SIL OFL)
+style.css           Estilos (cerámica griega de figuras negras, en pixel art)
+fonts/              Las dos tipografías del juego, dibujadas para él (ver "Estilo visual")
 js/data.js           Tablas estáticas: clases, monstruos, sucesos, botín, artefactos
 js/deck.js            Construcción y barajado del mazo personal de cada jugador
 js/hands.js           Evaluador de manos (Carta Suelta → Quinta)
@@ -31,101 +31,120 @@ js/monsters.js        Encuentros con los 3 Monstruos de Emboscada
 js/shop.js            Tienda de la Arena
 js/wanderers.js       Criaturas errantes (Gusano Suplicante)
 js/state.js           Motor de turnos y estado de partida
-js/tutorial.js         Panel de referencia estático "Cómo jugar" (11 pasos)
-js/compendium.js       Compendio: referencia de clases, monstruos, manos, sucesos, botín, artefactos y reglas
-js/coach.js            Textos de pista contextuales del Modo Tutorial
-js/ai.js               IA que juega turnos completos en el Modo Tutorial
-js/pixel.js            Arte pixel: palos de la baraja y sprites generados desde los emoji
-js/fx.js               Efectos visuales (orbes, números flotantes, estallidos, carteles)
+js/tutorial.js         Reglas, en 11 lecciones ilustradas
+js/compendium.js       Compendio: referencia de clases, monstruos, jugadas, sucesos, botín, artefactos y partida
+js/coach.js            Textos de pista de la práctica contra la IA
+js/ai.js               IA que juega turnos completos en la práctica
+js/sprites.js          Todos los dibujos, como texto: cada carácter es un píxel
+js/pixel.js            Tamaño del píxel según la pantalla y piezas comunes (friso, cartas, hojas)
+js/fx.js               Efectos visuales (jabalinas, números, esquirlas, carteles)
 js/ui.js              Renderizado e interacción con el DOM
 js/main.js            Pantalla de configuración y arranque
 tools/set-version.sh  Cambia la versión publicada (ver "Publicación y caché")
+tools/fuentes/        Las letras como texto y el programa que las convierte en .woff2
 manifest.webmanifest  Datos de la app instalable (nombre, íconos, horizontal)
 icons/                Íconos de la app (PNG)
 ```
 
-## Compendio
+## Compendio y Reglas
 
-El botón **Compendio** (en la preparación y en la barra lateral durante la partida) abre una
-referencia completa en pestañas: Clases, Monstruos, Combinaciones, Sucesos, Botín,
-Artefactos y Reglas (duraciones, estructura del turno, Monedas, Tienda y orden de cálculo
-del daño). También se abre desde la ventana de un monstruo (en la pestaña Monstruos) y desde
-la Tienda (en Botín), sin cerrar la decisión en curso.
+Los dos botones están en la preparación y durante toda la partida. Se abren como hojas a
+pantalla completa, sin cerrar la decisión en curso:
 
-- Los números (HP, penalizaciones, rangos de cada mano, precios) se leen de `js/data.js` y se
-  ajustan a la duración elegida, así que no pueden desincronizarse de las reglas.
-- Los textos de "cómo funciona" describen lo que hace esta implementación, que en algunos
-  puntos difiere del documento de diseño (ver la lista de decisiones más abajo). Por
-  ejemplo, avisa que la Calculadora Cuántica no aporta nada porque la vista previa del daño
-  ya se muestra siempre.
-- Se maneja con teclado: flechas izquierda/derecha cambian de pestaña y Escape cierra.
+- **Reglas** (`js/tutorial.js`): once lecciones cortas, con índice, para aprender desde cero.
+- **Compendio** (`js/compendium.js`): la referencia, en siete secciones: Clases, Monstruos,
+  Jugadas, Sucesos, Botín, Artefactos y Partida (duraciones, turno, Monedas, Tienda y orden
+  de cálculo del daño).
 
-## Estilo visual: tele CRT + RPG pixel
+Durante la partida se abren por lo que se está decidiendo: ante un monstruo, por Monstruos;
+en la Tienda, por la Tienda y el Botín; en el Mercado Negro, por Sucesos; con el Gusano, por
+el Gusano.
 
-- Todo se ve como un juego de rol de 16 bits en una tele de tubo: marco de plástico con
-  esquinas de pantalla redondeadas, líneas de barrido, viñeta, un leve parpadeo, una banda
-  clara que recorre la pantalla y una ligera aberración cromática en el texto. Al cargar,
-  la tele "se enciende" (línea blanca que se abre) y al empezar la partida hay un instante
-  de estática como al cambiar de canal. Esta capa (`#crt`) está encima de todo pero no
-  captura clics.
-- Interfaz en ventanas tipo RPG (azul con marco blanco y esquinas escalonadas, hechas con
-  sombras CSS), botones pixel con bisel y cursor ▶ parpadeante, barras de vida por
-  segmentos y fuentes pixel: *Press Start 2P* para títulos y números, *VT323* para el texto.
-  Las fuentes van en `fonts/` para que funcione también sin conexión.
-- Cartas pixel con los palos dibujados pixel a pixel (`js/pixel.js`).
-- Los iconos de clases, monstruos y sucesos se convierten en sprites: el emoji se dibuja
-  en un lienzo de 16–26 px, se reduce a pocos colores con contorno oscuro y se amplía sin
-  suavizado. Depende de que el sistema tenga emoji a color; si no, se muestra el emoji
-  normal. No es una curvatura real del tubo (CSS no puede deformar la página sin romper
-  los clics): la sensación de pantalla curva sale de la viñeta y las esquinas.
+- Los números (HP, penalizaciones, rangos de cada jugada, precios) se leen de `js/data.js` y
+  se ajustan a la duración elegida, así que no pueden desincronizarse de las reglas.
+- Los textos describen lo que hace esta implementación, que en algunos puntos difiere del
+  documento de diseño (ver la lista de decisiones más abajo). Por ejemplo, avisa que la
+  Calculadora Cuántica no aporta nada porque el daño exacto ya se muestra siempre.
+- Con teclado: las flechas pasan de lección o de sección y Escape cierra.
 
-## iPhone en horizontal
+## Estilo visual: cerámica griega de figuras negras
 
-Primer paso hacia una versión para iPhone en formato horizontal, todavía como web:
+La referencia es la cerámica ática de figuras negras (siglo VI a. C.), sobre todo el ánfora
+de Exequias en la que Aquiles y Áyax juegan una partida en pleno asedio de Troya. Es arte
+plano, de siluetas y muy pocos colores: encaja con el pixel art y con el tema del juego.
 
-- **Diseño horizontal para teléfono** (pantallas giradas de hasta 500 px de alto): la
-  partida entera cabe en una pantalla sin desplazar la página. Jugadores en una columna
-  a la izquierda (con 5–6 jugadores las fichas se compactan y, si no entran, la columna
-  se desliza sola para mostrar al jugador del turno), mano y controles al centro, registro
-  a la derecha. La mano va en una sola fila que se desliza de lado si hay muchas cartas.
-- **Ventanas**: los botones principales (Combatir/Huir, Confirmar, alimentar al gusano,
-  terminar de comprar, Siguiente…) quedan fijos al pie de la ventana; la tienda muestra
-  los artículos en dos columnas y la ventana del gusano pone el dibujo al costado.
-- **Muesca / isla dinámica**: `viewport-fit=cover` + `env(safe-area-inset-*)`, para que
-  nada quede debajo de la muesca ni de la barra de inicio.
-- **Táctil**: sin zoom por doble toque, sin el "hover pegado" de las cartas y sin que
-  Safari agrande el texto al girar el teléfono.
-- **Instalable (PWA)**: `manifest.webmanifest`, íconos en `icons/` y metas de Apple. En
-  el iPhone: Safari → Compartir → "Agregar a inicio". Abierta así, en vertical muestra
-  "Gira el teléfono" (en el navegador normal el vertical sigue funcionando).
+- **La mesa es una vasija.** Arriba, la arcilla: el friso con los luchadores, sus vidas y lo
+  que aparezca (monstruo, gusano, mercader). Es lo que ve todo el mundo. Abajo, el barniz
+  negro: tu mano, tus objetos y los botones. Las decisiones no abren ventanas: ocurren en el
+  friso y los botones salen siempre en el mismo sitio.
+- **Cuatro colores**, los de la técnica: arcilla (`--barro`), barniz negro (`--negro`), marfil
+  (`--marfil`) y púrpura (`--purpura`), más los tonos apagados para texto secundario. El
+  marfil se reserva para lo que importa ahora; el púrpura, para sangre, corazones y diamantes.
+- **Dibujos propios** en `js/sprites.js`: 58 rejillas de texto donde cada carácter es un
+  píxel (`#` figura, `o` marfil, `r` púrpura, `.` transparente). No hay emoji ni imágenes
+  externas. Las incisiones no se pintan: dejan ver el fondo, como en las vasijas, y por eso la
+  misma figura sirve sobre arcilla y sobre negro. Para retocar una basta con editar su texto.
+- **Un solo tamaño de píxel.** `js/pixel.js` calcula dos unidades según la pantalla, siempre en
+  píxeles enteros del dispositivo: `--px` (dibujos, marcos, cartas) y `--tx` (letra). Todo se
+  mide con ellas, así que nada sale borroso ni con píxeles de tamaños mezclados.
+- **Tipografías propias**: *Arena Texto* y *Arena Título*, de trazo grueso y con tildes, ñ, ¿ y
+  ¡. Se dibujan en `tools/fuentes/*.txt` y se generan con `tools/fuentes/construir.py`.
+- **Cartas**: el marco de cada palo lleva cortes distintos (*la pinta* de la baraja española),
+  para distinguir los palos sin depender del color.
+- El icono de la app es un *tondo*, la escena redonda del fondo de las copas griegas.
+
+## Teléfonos y otras pantallas
+
+- **Horizontal**: la partida entera cabe en una pantalla, sin desplazar la página: friso arriba
+  y, debajo, crónica, mano y botones. En los teléfonos más pequeños la crónica se recorta o
+  se oculta para que la mano y los botones no pierdan tamaño.
+- **Vertical, tableta y escritorio**: el mismo diseño, repartido de otra forma. Con 4 o más
+  jugadores en vertical, el friso pasa a dos filas. Una ventana de escritorio casi cuadrada
+  (media pantalla de un portátil) usa el reparto vertical.
+- **Escala**: `js/pixel.js` elige el dibujo más grande con el que la partida entera cabe en la
+  ventana, descontados la barra del navegador y los márgenes del teléfono. Sus cuentas
+  (`cabeAmplio`, `cabeCompacto`) salen de medir todas las escenas del juego: si cambia el
+  reparto de la mesa, hay que volver a medir.
+- **Muesca / isla dinámica**: `viewport-fit=cover` + `env(safe-area-inset-*)`, para que nada
+  quede debajo de la muesca ni de la barra de inicio.
+- **Táctil**: sin zoom por doble toque, sin el "hover pegado" de las cartas y sin que Safari
+  agrande el texto al girar el teléfono.
+- **Teclado**: toda la partida se puede jugar con Tab, Espacio, Enter y Escape. El foco se
+  marca solo a quien usa el teclado.
+- **Instalable (PWA)**: `manifest.webmanifest`, íconos en `icons/` y metas de Apple. En el
+  iPhone: Safari → Compartir → "Agregar a inicio". Abierta así, en vertical muestra "Gira el
+  teléfono" (en el navegador normal el vertical sigue funcionando).
 
 Límites conocidos (sin verificar en un iPhone real; probado con emulación de tamaños de
-iPhone en Chromium, no con el motor de Safari):
+pantalla en Chromium, no con el motor de Safari):
 
-- Hasta donde sé, Safari no deja que una página web bloquee la orientación, y es
-  probable que ignore `"orientation": "landscape"` del manifest; por eso el aviso de girar.
-- No hay modo sin conexión (service worker): la app instalada necesita internet para
-  abrir. Se dejó afuera a propósito para no servir versiones viejas tras cada despliegue.
+- En pantallas de 568 × 320 (iPhone 5 y SE de primera generación) alguna vista necesita
+  desplazarse unos píxeles.
+- Hasta donde sé, Safari no deja que una página web bloquee la orientación, y es probable que
+  ignore `"orientation": "landscape"` del manifest; por eso el aviso de girar.
+- No hay modo sin conexión (service worker): la app instalada necesita internet para abrir. Se
+  dejó afuera a propósito para no servir versiones viejas tras cada despliegue.
 - Para una app nativa en el App Store, el camino previsto es envolver esta misma web con
   Capacitor; compilarla requiere una Mac con Xcode y publicarla, una cuenta del Apple
   Developer Program. En la app nativa la orientación sí se puede fijar en horizontal.
 
 ## Animaciones
 
-- Al elegir cartas que forman una combinación, esas cartas se juntan (se superponen
-  con brillo dorado) y el nombre de la jugada salta encima ("¡DUO!", "¡TERCIA!"...).
-- Al confirmar, las cartas se fusionan en un orbe que viaja hasta el objetivo; recién
-  al impactar se ve el daño o la curación (número flotante, destello, sacudida y la
-  barra de vida que baja dejando un tramo "fantasma" de lo perdido).
-- Reflejo (Espejo / Espejo Roto), monedas ganadas o gastadas, eliminaciones, Capa del
-  Fénix, Sucesos y combates contra monstruos (el monstruo aparece en el centro de la
-  pantalla) tienen su propio efecto; las cartas nuevas entran repartiéndose.
-- Cómo encaja con el resto: el motor solo agrega eventos a `game.fxQueue`
-  (sin afectar las reglas) y la interfaz los reproduce en orden sobre una capa aparte,
-  mostrando el HP "anterior" hasta el momento del impacto. Si las jugadas llegan más
+- Al elegir cartas que forman una jugada, se dice su nombre y el daño exacto antes de atacar.
+- Al atacar, las cartas suben de la mano al luchador, que grita la jugada —la palabra le sale
+  de la boca, letra a letra, como en el ánfora de Exequias— y lanza una jabalina. El daño se
+  ve al impactar, no antes: número, esquirlas de barniz y la barra de vida que baja dejando
+  marcado el tramo perdido.
+- La curación, el reflejo (Espejo / Espejo Roto), las monedas, los Sucesos y los combates
+  contra monstruos tienen su propio efecto. Al caer un luchador, el friso se agrieta donde
+  estaba y queda su estela.
+- Los movimientos van a saltos de pocos fotogramas, como la animación pixel.
+- Cómo encaja con el resto: el motor solo agrega eventos a `game.fxQueue` (sin afectar las
+  reglas) y la interfaz los reproduce en orden sobre una capa aparte, mostrando la vida, las
+  monedas y la crónica "anteriores" hasta el momento del impacto. Si las jugadas llegan más
   rápido que las animaciones, las pendientes se aplican al instante para no atrasarse.
-- Con "reducir movimiento" activado en el sistema operativo, los avisos se mantienen
-  pero sin desplazamientos ni sacudidas.
+- Con "reducir movimiento" activado en el sistema operativo, los avisos se mantienen pero
+  sin desplazamientos ni sacudidas.
 
 ## Criaturas errantes: el Gusano Suplicante
 
@@ -151,28 +170,28 @@ plantea un dilema.
 - Los números de arriba son los de la duración Rápida. En Normal y Larga la curación,
   el tope de HP máximo y la mordida se multiplican igual que la vida de las clases
   (×1.5 y ×2: +30/+15/−9 y +40/+20/−12), para que pesen lo mismo en proporción; la
-  comida necesaria y el 80% de monedas no cambian. El Compendio (pestaña Monstruos)
+  comida necesaria y el 80% de monedas no cambian. El Compendio (sección Monstruos)
   muestra los valores de la duración elegida.
 - Todos los números base están en `WANDERERS.gusano` dentro de `js/data.js`, para poder
   ajustar el balance sin tocar la lógica.
-- Dibujo: SVG animado propio (no un sprite generado desde emoji), con bordes sin
-  suavizado y contorno oscuro para acercarse al estilo pixel del resto del juego.
+- Dibujo: tres estados sobre la misma rejilla (`gusano_pide`, `gusano_feliz` y
+  `gusano_furia` en `js/sprites.js`).
 
-## Modo Tutorial (jugar contra la IA)
+## Practicar contra la IA
 
-Desde la pantalla de preparación, el botón **"Modo Tutorial (vs IA)"** arranca una
-partida de 2 jugadores usando el nombre y la clase que hayas puesto en la fila del
-Jugador 1: tú contra una IA con una clase aleatoria.
+Desde la pantalla de preparación, el botón **"Practicar contra la IA"** arranca una partida
+de 2 jugadores con el nombre y la clase del Jugador 1: tú contra Talos, una IA con una clase
+aleatoria.
 
 - La IA (`js/ai.js`) juega turnos completos por su cuenta: elige atacar o curarse
   segun su HP, forma la mejor combinación simple que tenga en mano (el grupo de
   cartas del mismo valor más grande), decide si combatir o huir de un monstruo
   comparando el daño estimado contra su HP, compra artefactos útiles en la Tienda (no
   compra Botín porque no lo activa), y responde a Mercado Negro, al Gusano y a la
-  elección de AZAZEL. Sus ventanas se ven, pero sin botones: el jugador humano no
+  elección de AZAZEL. Lo que le pasa se ve, pero sin botones: el jugador humano no
   puede decidir por ella. No es una IA óptima: usa una heurística
   simple pensada para ser un rival razonable de práctica, no para jugar perfecto.
-- Mientras es tu turno, un panel de pistas (`js/coach.js`) te va diciendo qué hacer
+- Mientras es tu turno, unas pistas (`js/coach.js`) te van diciendo qué hacer
   a continuación — no es un guion fijo con cartas concretas (el mazo es aleatorio en
   cada partida), sino un mensaje que se recalcula según tu mano y la fase actual:
   qué botón pulsar, cuándo elegir objetivo, qué hacer ante un monstruo o en la
@@ -180,14 +199,9 @@ Jugador 1: tú contra una IA con una clase aleatoria.
 - La pantalla de "pasa el dispositivo" se salta automáticamente en este modo (solo
   hay un humano jugando, no hace falta ocultar la pantalla entre turnos).
 
-El panel de referencia estático **"Cómo jugar"** (`js/tutorial.js`, ya presente antes
-de este modo) sigue disponible aparte, tanto en la pantalla de preparación como
-durante cualquier partida, como una chuleta de reglas independiente del estado de
-juego.
-
 ## Duración de la partida y monstruos
 
-En la preparación hay un selector **Duración** (también aplica al Modo Tutorial). "Rápida"
+En la preparación hay un selector **Duración** (también aplica a la práctica contra la IA). "Rápida"
 son las reglas originales v3.3 sin tocar; "Normal" (por defecto) y "Larga" cambian el HP y
 cómo funcionan los monstruos:
 
@@ -298,10 +312,10 @@ viejos. Lo que hay para evitarlo:
 - Si el navegador todavía tiene un `index.html` viejo, al abrir el juego se le pregunta al
   servidor por su versión y, si es otra, la página se recarga una sola vez (nunca con
   una partida empezada; sin conexión no hace nada).
-- La versión se muestra abajo a la derecha en la pantalla de preparación, para poder
+- La versión se muestra arriba a la derecha en la pantalla de preparación, para poder
   comprobar en el teléfono qué versión se está viendo.
-- Las fuentes, los íconos y el manifiesto no llevan `?v=`: si alguno cambia, conviene
-  cambiarle también el nombre de archivo.
+- Las fuentes, los íconos y el manifiesto no llevan `?v=`: si una fuente o un ícono cambia,
+  conviene cambiarle también el nombre de archivo (de ahí el `-1` de las fuentes).
 
 ## Pruebas
 

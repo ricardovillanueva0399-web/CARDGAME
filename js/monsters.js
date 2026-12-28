@@ -40,7 +40,7 @@
      * automatica.
      */
     if (!canFlee && !hasAnyAttackableCard(player)) {
-      s.logMsg(game, player.name + ' se encuentra con ' + base.name + ' (' + hp + ' HP) sin ninguna carta util para atacar: pierde el combate por defecto.');
+      s.logMsg(game, base.name + ' ataca a ' + player.name + ', que no tiene cartas con que combatir.');
       s.pushFx(game, { type: 'monster_fight', playerId: player.id, monsterId: base.id, win: false, amount: 0, hp: hp });
       applyLosePenalty(game, player, base.id);
       reinsertMonster(game, player, base.id, wounds);
@@ -69,7 +69,7 @@
       canFlee: canFlee,
       cofreBoosted: game.flags.cofreMimetico
     };
-    s.logMsg(game, player.name + ' se encuentra con ' + base.name + ' (' + hp + (wounds ? '/' + maxHp + ' HP, herido)' : ' HP)') + (canFlee ? '.' : ' y debe combatir obligatoriamente.'));
+    s.logMsg(game, base.name + ' (' + hp + (wounds ? ' de ' + maxHp : '') + ' HP) sale al paso de ' + player.name + (canFlee ? '.' : ', que no puede huir.'));
   }
 
   /* Hay cartas con las que combatir: lo usa la interfaz para no ofrecer un combate imposible. */
@@ -89,7 +89,7 @@
       idx = player.deck.drawPile.findIndex(function (c) { return c.kind === 'monster'; });
     }
     if (idx === -1) {
-      s.logMsg(game, 'Llamada de la Caceria: ' + player.name + ' no tiene ningun monstruo disponible en su mazo.');
+      s.logMsg(game, 'Llamada de la Cacería: a ' + player.name + ' no le quedan monstruos en el mazo.');
       return;
     }
     var monsterCard = player.deck.drawPile.splice(idx, 1)[0];
@@ -97,7 +97,7 @@
     var ctx = game.drawContext;
     if (D.durationOf(game.durationId).monstersWait && ctx && ctx.playerId === player.id && ctx.ambush) {
       ctx.ambush.push({ card: monsterCard, canFlee: false });
-      s.logMsg(game, monsterCard.name + ' llegara en cuanto ' + player.name + ' termine de robar.');
+      s.logMsg(game, D.MONSTERS[monsterCard.monsterId].name + ' llegará en cuanto ' + player.name + ' termine de robar.');
       return;
     }
     startEncounter(game, player, monsterCard, false);
@@ -112,11 +112,11 @@
       (player.relojUsedTurn === null || player.turnsTaken - player.relojUsedTurn >= 3);
     if (reloj) {
       player.relojUsedTurn = player.turnsTaken;
-      s.logMsg(game, 'Reloj de Arena: ' + player.name + ' ignora los ' + loss + ' HP de dano de ' + base.name + '.');
+      s.logMsg(game, 'Reloj de Arena: ' + player.name + ' no pierde los ' + loss + ' HP.');
       loss = 0;
     }
     player.hp = Math.max(0, player.hp - loss);
-    if (!reloj) s.logMsg(game, player.name + ' sufre la penalizacion de ' + base.name + ': -' + loss + ' HP.');
+    if (!reloj) s.logMsg(game, base.name + ' hiere a ' + player.name + ': −' + loss + ' HP.');
     if (base.fleeStealsCard) {
       var rivals = s.otherAlivePlayers(game, player.id);
       if (rivals.length > 0 && player.hand.length > 0) {
@@ -124,7 +124,7 @@
         var cardIdx = Math.floor(Math.random() * player.hand.length);
         var stolen = player.hand.splice(cardIdx, 1)[0];
         rival.hand.push(stolen);
-        s.logMsg(game, base.name + ': ' + rival.name + ' roba una carta de ' + player.name + '.');
+        s.logMsg(game, base.name + ' le quita una carta a ' + player.name + ' y se la da a ' + rival.name + '.');
       }
     }
     s.killOrRevive(game, player);
@@ -148,7 +148,7 @@
         player.lootBag.push(lootId);
         got.push(D.LOOT[lootId].name);
       }
-      s.logMsg(game, player.name + ' obtiene botin: ' + got.join(', ') + '.');
+      s.logMsg(game, player.name + ' consigue botín: ' + got.join(', ') + '.');
     } else if (base.rewardType === 'artifact') {
       var m = doubled ? 2 : 1;
       for (var j = 0; j < m; j += 1) {
@@ -170,18 +170,18 @@
     var pick = pickRandom(candidates.length ? candidates : ARTIFACT_POOL);
     if (player.artifacts.length >= D.MAX_ARTIFACTS || candidates.length === 0) {
       player.coins += D.ARTIFACTS[pick].price;
-      s.logMsg(game, player.name + (candidates.length === 0 ? ' ya tiene todos los artefactos que puede usar' : ' ya tiene 3 artefactos') +
-        '; recibe ' + D.ARTIFACTS[pick].price + ' Monedas en su lugar.');
+      s.logMsg(game, player.name + (candidates.length === 0 ? ' ya tiene todos los artefactos que puede usar' : ' ya lleva 3 artefactos') +
+        ': recibe ' + D.monedas(D.ARTIFACTS[pick].price) + ' en su lugar.');
     } else {
       player.artifacts.push(pick);
-      s.logMsg(game, player.name + ' obtiene el artefacto ' + D.ARTIFACTS[pick].name + '.');
+      s.logMsg(game, player.name + ' consigue un artefacto: ' + D.ARTIFACTS[pick].name + '.');
     }
   }
 
   function resolveAzazelChoice(game, playerId, choice) {
     var s = state();
     if (!game.pending || game.pending.type !== 'azazel_choice' || game.pending.playerId !== playerId) {
-      return { ok: false, error: 'No hay una eleccion de AZAZEL pendiente.' };
+      return { ok: false, error: 'Esa recompensa ya se eligió.' };
     }
     var player = s.byId(game, playerId);
     var doubled = game.pending.doubled;
@@ -189,17 +189,17 @@
       var bonus = doubled ? 30 : 15;
       player.maxHp += bonus;
       player.hp += bonus;
-      s.logMsg(game, player.name + ' obtiene +' + bonus + ' HP maximo permanente.');
+      s.logMsg(game, player.name + ' gana +' + bonus + ' HP máximo para siempre.');
     } else {
       var count = doubled ? 6 : 3;
-      s.logMsg(game, player.name + ' elige Cartas Raras (interpretadas como botin/artefactos al azar, no definidas en el diseno original).');
+      s.logMsg(game, player.name + ' elige ' + count + ' recompensas al azar.');
       for (var i = 0; i < count; i += 1) {
         if (Math.random() < 0.5) {
           grantOneArtifact(game, player);
         } else {
           var lootId = pickRandom(LOOT_POOL);
           player.lootBag.push(lootId);
-          s.logMsg(game, player.name + ' obtiene botin: ' + D.LOOT[lootId].name + '.');
+          s.logMsg(game, player.name + ' consigue botín: ' + D.LOOT[lootId].name + '.');
         }
       }
     }
@@ -212,7 +212,7 @@
     if (wasWin) {
       if (game.flags.cofreMimetico) {
         game.flags.cofreMimetico = false;
-        s.logMsg(game, 'Cofre Mimetico se consume tras la recompensa doble.');
+        s.logMsg(game, 'El Cofre Mimético se cierra tras la doble recompensa.');
       }
       shop().openQueueForAll(game, player.id);
     } else {
@@ -224,7 +224,7 @@
   function decide(game, playerId, choice, selectedCardIds, useDaga) {
     var s = state();
     if (!game.pending || game.pending.type !== 'monster' || game.pending.playerId !== playerId) {
-      return { ok: false, error: 'No hay un encuentro pendiente para este jugador.' };
+      return { ok: false, error: 'Ese encuentro ya terminó.' };
     }
     var pend = game.pending;
     var player = s.byId(game, playerId);
@@ -246,14 +246,14 @@
       var selected = (selectedCardIds || []).map(function (cid) {
         return player.hand.filter(function (c) { return c.id === cid; })[0];
       }).filter(Boolean);
-      if (selected.length === 0) return { ok: false, error: 'Selecciona al menos una carta para atacar.' };
+      if (selected.length === 0) return { ok: false, error: 'Elige al menos una carta para combatir.' };
 
       var isAlquimista = player.classId === 'alquimista';
       var result = hands().evaluateHand(selected, 'attack', isAlquimista);
       if (!result.valid) return { ok: false, error: result.reason };
 
       if (useDaga && (!s.hasUsableLoot(game, player, 'daga') || player.hp <= 4)) {
-        return { ok: false, error: 'No puedes usar la Daga de Sacrificio ahora.' };
+        return { ok: false, error: 'Ahora no puedes usar la Daga de Sacrificio.' };
       }
 
       var fakeMonster = { name: pend.monsterName, hp: monsterHp };
@@ -263,11 +263,11 @@
       var keepsWounds = D.durationOf(game.durationId).monsterWounds;
       var woundsAfter = keepsWounds ? pend.wounds + out.damage : pend.wounds;
       if (!out.win && keepsWounds) {
-        s.logMsg(game, pend.monsterName + ' vuelve al mazo herido: le quedan ' + (monsterHp - out.damage) + ' HP.');
+        s.logMsg(game, pend.monsterName + ' vuelve al mazo con ' + (monsterHp - out.damage) + ' HP.');
       }
       s.pushFx(game, {
         type: 'monster_fight', playerId: player.id, monsterId: monsterId, win: out.win,
-        amount: out.damage, hp: monsterHp, levelName: result.levelName,
+        amount: out.damage, hp: monsterHp, vamp: out.vampHeal, daga: !!useDaga, levelName: result.levelName,
         hpLeft: !out.win && keepsWounds ? monsterHp - out.damage : null
       });
 
@@ -292,7 +292,7 @@
       return { ok: true };
     }
 
-    return { ok: false, error: 'Eleccion invalida.' };
+    return { ok: false, error: 'Elección no válida.' };
   }
 
   global.VA_MONSTERS = {

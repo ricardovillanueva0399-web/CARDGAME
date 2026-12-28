@@ -1,166 +1,214 @@
-/* Arte pixel: palos de la baraja dibujados pixel a pixel y "sprites" generados a partir de
-   los emoji del juego (se dibujan en un lienzo diminuto, se recortan a pixeles duros con
-   paleta reducida y contorno oscuro, y luego se amplian sin suavizado). Sin logica de juego. */
+/* Rejilla de pixel comun a toda la interfaz. Los dibujos, los marcos y las letras se miden en
+   dos unidades que se calculan segun la pantalla y caen siempre en pixeles enteros del
+   dispositivo, para que nada salga borroso ni con pixeles de tamanos distintos:
+     --px  un pixel de los dibujos (figuras, cartas, cenefas)
+     --tx  un pixel de la letra pequena
+   Aqui estan tambien las piezas que comparten las pantallas: el reparto de figuras en el friso y
+   las hojas (compendio y reglas) que se abren encima. Sin logica de juego. */
 (function (global) {
   'use strict';
 
   var doc = global.document;
+  var actual = { px: 0, tx: 0, apaisado: true, amplia: false, pequena: false };
+  var oyentes = [];
 
-  /* Mapas de bits de los palos: '#' = pixel pintado. */
-  var SUIT_BITMAPS = {
-    corazones: [
-      '.##.##.',
-      '#######',
-      '#######',
-      '#######',
-      '.#####.',
-      '..###..',
-      '...#...'
-    ],
-    diamantes: [
-      '...#...',
-      '..###..',
-      '.#####.',
-      '#######',
-      '.#####.',
-      '..###..',
-      '...#...'
-    ],
-    picas: [
-      '...#...',
-      '..###..',
-      '.#####.',
-      '#######',
-      '#######',
-      '##.#.##',
-      '...#...',
-      '..###..'
-    ],
-    treboles: [
-      '..###..',
-      '.#####.',
-      '..###..',
-      '#######',
-      '#######',
-      '##.#.##',
-      '...#...',
-      '..###..'
-    ]
-  };
-
-  var suitCache = {};
-
-  /* SVG en linea con un rect por cada tramo horizontal de pixeles; toma el color del texto. */
-  function suitSvg(suit) {
-    if (suitCache[suit]) return suitCache[suit];
-    var rows = SUIT_BITMAPS[suit];
-    if (!rows) return '';
-    var w = rows[0].length;
-    var rects = '';
-    rows.forEach(function (row, y) {
-      var x = 0;
-      while (x < w) {
-        if (row.charAt(x) !== '#') { x += 1; continue; }
-        var start = x;
-        while (x < w && row.charAt(x) === '#') x += 1;
-        rects += '<rect x="' + start + '" y="' + y + '" width="' + (x - start) + '" height="1"/>';
-      }
-    });
-    var svg = '<svg class="px-suit" viewBox="0 0 ' + w + ' ' + rows.length + '" style="--rows:' + rows.length + '"' +
-      ' shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">' + rects + '</svg>';
-    suitCache[suit] = svg;
-    return svg;
+  /* Muescas y raya de inicio del telefono: lo util es lo que queda entre ellas. */
+  function margenesSeguros() {
+    var sonda = doc.createElement('div');
+    sonda.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    doc.body.appendChild(sonda);
+    var cs = global.getComputedStyle(sonda);
+    var m = {
+      lados: (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0),
+      arriba: parseFloat(cs.paddingTop) || 0,
+      abajo: parseFloat(cs.paddingBottom) || 0
+    };
+    sonda.parentNode.removeChild(sonda);
+    return m;
   }
 
-  var spriteCache = {};
-  var OUTLINE = [12, 10, 24];
+  /* Ancho minimo de las tres columnas de la mesa, con sus margenes (#board en la hoja de estilos). */
+  function anchoMesa(px, tx) { return 225 * px + 98 * tx + Math.max(76 * px, 101 * tx); }
+  /* Telefono pequeno: la letra ocupa tanto como el dibujo, y las columnas se miden en letras. */
+  function esJusto(px, tx) { return tx >= px * 0.85; }
 
-  /* Dibuja el emoji en un lienzo de grid x grid pixeles y lo convierte a pixel art:
-     alfa binario, colores reducidos a pocos niveles y contorno oscuro de 1 pixel.
-     Devuelve un data URL, o null si el navegador no puede dibujarlo (sin emoji a color). */
-  function spriteUrl(emoji, grid) {
-    var key = emoji + '|' + grid;
-    if (key in spriteCache) return spriteCache[key];
-    var url = null;
-    try {
-      var size = grid + 2;
-      var canvas = doc.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      var ctx = canvas.getContext('2d');
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = Math.round(grid * 0.86) + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-      ctx.fillText(emoji, size / 2, size / 2 + grid * 0.06);
-      var img = ctx.getImageData(0, 0, size, size);
-      var d = img.data;
-      var solid = new Uint8Array(size * size);
-      var colored = 0;
-      var i;
-      for (i = 0; i < size * size; i += 1) {
-        var o = i * 4;
-        if (d[o + 3] >= 110) {
-          solid[i] = 1;
-          var r = d[o];
-          var g = d[o + 1];
-          var b = d[o + 2];
-          if (Math.abs(r - g) > 24 || Math.abs(g - b) > 24) colored += 1;
-          d[o] = quantize(r);
-          d[o + 1] = quantize(g);
-          d[o + 2] = quantize(b);
-          d[o + 3] = 255;
-        } else {
-          d[o + 3] = 0;
-        }
-      }
-      var count = 0;
-      for (i = 0; i < solid.length; i += 1) count += solid[i];
-      /* Nada dibujado, o solo un glifo monocromo (sin fuente de emoji a color): se usa el texto. */
-      if (count >= 4 && colored >= 3) {
-        for (var y = 0; y < size; y += 1) {
-          for (var x = 0; x < size; x += 1) {
-            var idx = y * size + x;
-            if (solid[idx]) continue;
-            if ((x > 0 && solid[idx - 1]) || (x < size - 1 && solid[idx + 1]) ||
-                (y > 0 && solid[idx - size]) || (y < size - 1 && solid[idx + size])) {
-              var p = idx * 4;
-              d[p] = OUTLINE[0]; d[p + 1] = OUTLINE[1]; d[p + 2] = OUTLINE[2]; d[p + 3] = 255;
-            }
-          }
-        }
-        ctx.putImageData(img, 0, 0);
-        url = canvas.toDataURL('image/png');
-      }
-    } catch (e) {
-      url = null;
+  /* En horizontal hay dos repartos: el amplio, con la cronica y el botin siempre a la vista, y el
+     compacto, el del telefono. Cuando cabe cada uno depende del pixel del dibujo, del de la letra y del
+     ancho (con menos ancho, las columnas parten mas renglones). Las cuentas salen de medir todas las
+     escenas de la partida: si se cambia el reparto de la mesa hay que volver a medir. */
+  function cabeAmplio(px, tx, w, h) {
+    /* La Tienda pone el nombre de cada balda junto a sus cinco objetos: con letra gruesa pide mas ancho. */
+    return w >= Math.max(350 * px, anchoMesa(px, tx) + Math.max(0, 87 * tx - 61 * px)) &&
+      h >= Math.max(179 * px + 57 * tx, 108 * px + 158 * tx) + 0.36 * Math.max(0, 600 * tx - w);
+  }
+  function cabeCompacto(px, tx, w, h) {
+    return w >= (esJusto(px, tx) ? 300 * px + 75 * tx : anchoMesa(px, tx)) &&
+      h >= Math.max(148 * px + 61 * tx, 177 * px + 12 * tx);
+  }
+
+  /* Dibujos y letras crecen a saltos de un pixel del dispositivo.
+     abajo: margen seguro inferior; la hoja de estilos ya deja 4 pixeles de dibujo (--margen-aba). */
+  function escala(w, h, dpr, abajo) {
+    var chica = dpr < 1.2 ? 2 : Math.round((dpr >= 2.5 ? 4 / 3 : 1.5) * dpr);
+    /* La letra que acompana a un dibujo: legible, y nunca mas gorda que el. */
+    function letra(n) {
+      var t = Math.min(Math.round(Math.max(2, n / dpr / 2.4) * dpr), Math.floor(n * 0.8 + 0.001));
+      return Math.min(n, Math.max(chica, t));
     }
-    spriteCache[key] = url;
-    return url;
+    function mayor(cabe) {
+      for (var n = Math.floor(9 * dpr); n >= minimo; n -= 1) {
+        if (cabe(n / dpr, letra(n) / dpr, w, h - Math.max(0, abajo - 4 - 4 * n / dpr))) return { px: n / dpr, tx: letra(n) / dpr };
+      }
+      return null;
+    }
+
+    var minimo = Math.ceil(1.3 * dpr);
+    var amplio = mayor(cabeAmplio);
+    if (w <= h || (h >= 560 && w < 750) || (h >= 660 && !amplio)) {
+      /* De pie (o en una ventana de escritorio casi cuadrada) la pagina se puede desplazar: aqui
+         cuenta que quepan la mano y los botones, 190 x 330 pixeles de dibujo. */
+      var m = Math.max(minimo, Math.floor(Math.min(9, w / 190, h / 330) * dpr + 0.001));
+      return { px: m / dpr, tx: letra(m) / dpr, amplia: Math.min(w, h) >= 600 };
+    }
+    var compacto = mayor(cabeCompacto) ||
+      (dpr < 1.2 ? { px: 1.5, tx: 1.5 } : { px: minimo / dpr, tx: letra(minimo) / dpr });
+    /* El amplio encoge el dibujo para caber: solo compensa si aun asi queda grande. */
+    var elegido = amplio && (amplio.px >= compacto.px || amplio.px >= 3) ? amplio : compacto;
+    elegido.apaisado = true;
+    elegido.amplia = elegido === amplio;
+    return elegido;
   }
 
-  function quantize(v) {
-    var step = 255 / 5;
-    return Math.max(0, Math.min(255, Math.round(Math.round(v / step) * step)));
+  /* El ancho sale de clientWidth: en un telefono, si algo se sale de la pagina, el navegador la
+     aleja e innerWidth e innerHeight crecen con ella. */
+  function medir() {
+    var ancho = doc.documentElement.clientWidth || global.innerWidth;
+    var m = margenesSeguros();
+    var w = Math.max(280, ancho - m.lados);
+    var h = global.innerHeight * Math.min(1, ancho / global.innerWidth) - m.arriba;
+    var e = escala(w, h, global.devicePixelRatio || 1, m.abajo);
+    var px = e.px, tx = e.tx, apaisado = !!e.apaisado, amplia = e.amplia;
+    var justo = apaisado && !amplia && esJusto(px, tx);
+    var estrecho = justo && w / px < 400;
+
+    actual = { px: px, tx: tx, apaisado: apaisado, amplia: amplia, pequena: estrecho || (!apaisado && w / tx < 230) };
+    var st = doc.documentElement.style;
+    st.setProperty('--px', px + 'px');
+    st.setProperty('--tx', tx + 'px');
+    doc.documentElement.classList.toggle('apaisado', apaisado);
+    doc.documentElement.classList.toggle('vertical', !apaisado);
+    doc.documentElement.classList.toggle('compacto', !amplia);
+    doc.documentElement.classList.toggle('justo', justo);
+    doc.documentElement.classList.toggle('estrecho', estrecho);
+    oyentes.forEach(function (fn) { fn(actual); });
   }
 
-  function escapeAttr(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  /* Rellena los huecos <span data-spr="nombre"> del HTML con su dibujo. */
+  function rellenar(raiz) {
+    Array.prototype.forEach.call(raiz.querySelectorAll('[data-spr]'), function (n) {
+      if (!n.firstChild) n.innerHTML = global.VA_SPRITES.svg(n.getAttribute('data-spr'));
     });
   }
 
-  /* HTML de un sprite. size: 'sm' (fichas, carteles), 'md' (ventanas), 'lg' (monstruo en escena).
-     Si no se puede generar, devuelve el emoji como texto para que nunca falte el icono. */
-  var GRIDS = { sm: 16, md: 18, lg: 26 };
-  function sprite(emoji, size) {
-    size = size || 'sm';
-    var url = spriteUrl(emoji, GRIDS[size] || 16);
-    if (!url) return '<span class="px-emoji px-' + size + '" aria-hidden="true">' + escapeAttr(emoji) + '</span>';
-    return '<img class="px-sprite px-' + size + '" src="' + url + '" alt="" aria-hidden="true" draggable="false">';
+  /* Ancho real de lo que hay escrito en un nodo, con decimales (scrollWidth redondea). */
+  function anchoTexto(n) {
+    var r = doc.createRange();
+    r.selectNodeContents(n);
+    return r.getBoundingClientRect().width;
   }
+
+  /* Como se reparten n luchadores en el friso: en vertical, 4 o mas van en dos filas. Dentro de
+     cada fila, la mitad izquierda mira a la derecha y la derecha a la izquierda. */
+  function reparto(n) {
+    var filas = !actual.apaisado && n > 3 ? 2 : 1;
+    var cols = Math.ceil(n / filas);
+    return {
+      filas: filas,
+      cols: cols,
+      fila: function (i) { return Math.floor(i / cols); },
+      miraIzq: function (i) {
+        var enFila = Math.min(cols, n - Math.floor(i / cols) * cols);
+        return enFila > 1 && (i % cols) >= enFila / 2;
+      }
+    };
+  }
+
+  /*
+   * Friso de una hoja: figuras u objetos de pie sobre la linea de suelo, con su placa debajo.
+   * piezas: [{ dibujo: html, figura: se gira si queda a la derecha, nombre, sub, id }]
+   * o.elegida: las piezas son botones y esta es la marcada.  o.cols: columnas (0, las que toquen).
+   * o.alto: alto minimo de la zona de las figuras, en pixeles de dibujo.
+   */
+  function friso(piezas, o) {
+    o = o || {};
+    var cols = o.cols || reparto(piezas.length).cols;
+    return '<div class="fila" style="--cols:' + cols + (o.alto ? ';--alto:' + o.alto : '') + '">' + piezas.map(function (z, i) {
+      var toca = o.elegida !== undefined;
+      var enFila = Math.min(cols, piezas.length - Math.floor(i / cols) * cols);
+      var gira = z.figura && enFila > 1 && (i % cols) >= enFila / 2;
+      return '<' + (toca ? 'button type="button" data-pieza="' + z.id + '" aria-pressed="' + (z.id === o.elegida) + '"' : 'div') +
+        ' class="fig' + (gira ? ' mira-izq' : '') + '"><span class="pie">' + z.dibujo + '</span>' +
+        '<span class="placa">' + (z.nombre ? '<b>' + z.nombre + '</b>' : '') + (z.sub ? '<span>' + z.sub + '</span>' : '') + '</span>' +
+        '</' + (toca ? 'button' : 'div') + '>';
+    }).join('') + '</div>';
+  }
+
+  /* '4p 4t' -> cartas de la mano, montadas una sobre otra.  cartitas: lo mismo, en miniatura. */
+  var PALOS = { p: 'picas', t: 'treboles', c: 'corazones', d: 'diamantes' };
+  function pintarCartas(txt, dibuja, clase) {
+    return txt.split(' ').map(function (c) {
+      var palo = PALOS[c.charAt(1)];
+      return '<span class="' + clase + (palo === 'corazones' || palo === 'diamantes' ? ' red' : '') + '">' + dibuja(parseInt(c, 10), palo) + '</span>';
+    }).join('');
+  }
+  function cartas(txt) { return '<span class="abanico">' + pintarCartas(txt, global.VA_SPRITES.carta, 'card') + '</span>'; }
+  function cartitas(txt) { return '<span class="cartitas" aria-hidden="true">' + pintarCartas(txt, global.VA_SPRITES.cartita, 'cartita') + '</span>'; }
+
+  /* Hojas a pantalla completa: lo de debajo queda quieto y fuera del alcance del teclado. */
+  var focoAntes = null;
+  function fondo(quieto) {
+    doc.documentElement.classList.toggle('con-hoja', quieto);
+    ['setup-screen', 'game-screen', 'rotate-hint'].forEach(function (id) { doc.getElementById(id).inert = quieto; });
+  }
+  function abrirHoja() {
+    focoAntes = doc.activeElement;
+    fondo(true);
+  }
+  function cerrarHoja() {
+    fondo(false);
+    /* La partida pudo redibujarse mientras tanto; los botones de ayuda no cambian nunca. */
+    if (focoAntes && doc.contains(focoAntes)) focoAntes.focus({ preventScroll: true });
+    focoAntes = null;
+  }
+
+  var espera = 0;
+  global.addEventListener('resize', function () {
+    global.clearTimeout(espera);
+    espera = global.setTimeout(medir, 60);
+  });
+
+  /* El foco se marca solo a quien usa el teclado. No basta con :focus-visible: algunos navegadores
+     lo dan tambien cuando es el codigo quien mueve el foco despues de un toque. */
+  function conTeclado(si) { doc.documentElement.classList.toggle('teclado', si); }
+  doc.addEventListener('keydown', function () { conTeclado(true); }, true);
+  doc.addEventListener('pointerdown', function () { conTeclado(false); }, true);
+
+  medir();
+  rellenar(doc);
+  /* Al llegar las letras, lo medido con la de reserva ya no vale. */
+  if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(function () { global.requestAnimationFrame(medir); });
 
   global.VA_PIXEL = {
-    suitSvg: suitSvg,
-    sprite: sprite
+    medir: medir,
+    unidades: function () { return actual; },
+    reparto: reparto,
+    anchoTexto: anchoTexto,
+    friso: friso,
+    cartas: cartas,
+    cartitas: cartitas,
+    abrirHoja: abrirHoja,
+    cerrarHoja: cerrarHoja,
+    alCambiar: function (fn) { oyentes.push(fn); },
+    rellenar: rellenar
   };
 })(window);

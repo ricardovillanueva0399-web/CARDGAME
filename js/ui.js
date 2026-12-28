@@ -1,53 +1,61 @@
-/* Interfaz: renderizado y manejo de eventos del DOM. */
+/* Interfaz: dibuja la partida y atiende los toques. Las reglas viven en el motor (state.js y
+   companeros); aqui solo se muestran, y los numeros que anuncian los botones se calculan con ese
+   mismo motor sobre copias, para que nunca digan otra cosa.
+
+   Pantalla: arriba el friso (lo publico: luchadores, monstruos), abajo el barniz negro (cronica,
+   mano del jugador y acciones). Cada momento de la partida es una "vista" de esa parte de abajo;
+   no hay ventanas encima del tablero. */
 (function (global) {
   'use strict';
 
   var D = global.VA_DATA;
   var S = global.VA_STATE;
-
-  var SUIT_SYMBOL = { picas: '♠', treboles: '♣', corazones: '♥', diamantes: '♦' };
-
   var FX = global.VA_FX;
+  var SPR = global.VA_SPRITES;
   var PX = global.VA_PIXEL;
+
+  var NOMBRE_PALO = { picas: 'picas', treboles: 'tréboles', corazones: 'corazones', diamantes: 'diamantes' };
+  var ORDEN_PALO = { picas: 0, treboles: 1, corazones: 2, diamantes: 3 };
+  /* Botin que se usa tocandolo en tu turno; el resto tiene su propio momento. */
+  var ACTIVABLES = ['mano_fria', 'espejo_roto', 'transfusion'];
+  var USO_BOTIN = {
+    yep: 'Cancela la Mano Fría o el Espejo Roto cuando un rival lo active.',
+    daga: '+15 de daño por 4 HP. Se usa con su propio botón, al atacar.'
+  };
 
   var game = null;
   var ui = {
-    selectedCardIds: {}, declaredType: null, targetId: null, useDaga: false, error: '',
-    fightSelectedIds: {}, fightUseDaga: false, fightMode: false,
-    feedSelectedIds: {},
-    mercadoShownFor: '', returnDeviceTo: null,
-    lastLinked: {}, lastComboKey: ''
+    sel: {},              /* cartas elegidas, en cualquier vista */
+    apunta: false,        /* eligiendo a que rival atacar */
+    daga: false,
+    botin: null,          /* carta de botin que se esta mirando */
+    articulo: null,       /* articulo de la Tienda que se esta mirando */
+    aviso: '',
+    jugada: '',           /* ultima combinacion anunciada, para animarla solo cuando cambia */
+    mercadoShownFor: '',
+    returnDeviceTo: null,
+    pendVisto: null,
+    focoPendiente: false  /* el foco del teclado estaba en la mesa y se quedo sin sitio */
   };
 
   /*
    * Estado "mostrado" de cada jugador (HP, vivo, monedas). La interfaz dibuja estos valores,
-   * no los reales, para que un golpe se vea cuando el orbe impacta y no antes. Cada cambio
+   * no los reales, para que un golpe se vea cuando impacta la jabalina y no antes. Cada cambio
    * pendiente se aplica (animado) desde processFx en el momento justo.
    */
-  var shown = { hp: {}, alive: {}, coins: {} };
+  var shown = { hp: {}, max: {}, alive: {}, coins: {} };
   var hpScheduled = {};
   var coinScheduled = {};
+  var revivira = {};      /* golpes que acaban en la Capa del Fenix: la vida llega a cero y luego vuelve */
   var fxOrigin = null;
   var fxChain = Promise.resolve();
   var fxPending = 0;
-  var overlayDeferred = false;
+  var renderDeferred = false;
   var shownHandIds = {};
 
-  function setGame(g) { game = g; }
+  /* ---------------- Utilidades ---------------- */
 
-  function resetActionUi() {
-    ui.selectedCardIds = {};
-    ui.declaredType = null;
-    ui.targetId = null;
-    ui.useDaga = false;
-    ui.error = '';
-    ui.fightSelectedIds = {};
-    ui.fightUseDaga = false;
-    ui.fightMode = false;
-    ui.feedSelectedIds = {};
-    ui.lastLinked = {};
-    ui.lastComboKey = '';
-  }
+  function $(id) { return document.getElementById(id); }
 
   function el(html) {
     var t = document.createElement('template');
@@ -55,84 +63,158 @@
     return t.content.firstChild;
   }
 
-  function cardNode(card, opts) {
-    opts = opts || {};
-    var isRed = card.color === 'roja';
-    var selected = opts.selectedMap && opts.selectedMap[card.id];
-    var classes = 'card' + (isRed ? ' red' : '') + (selected ? ' selected' : '') + (opts.disabled ? ' disabled' : '');
-    var suit = PX.suitSvg(card.suit) || SUIT_SYMBOL[card.suit];
-    var node = el(
-      '<div class="' + classes + '" data-card-id="' + card.id + '">' +
-        '<div class="corner corner-tl"><span>' + card.value + '</span><span>' + suit + '</span></div>' +
-        '<div class="val">' + card.value + '</div>' +
-        '<div class="suit">' + suit + '</div>' +
-        '<div class="corner corner-br"><span>' + card.value + '</span><span>' + suit + '</span></div>' +
-        (opts.looseValue ? '<div class="loose-tag">+' + opts.looseValue + '</div>' : '') +
-        (opts.groupCount ? '<div class="group-badge" title="Tienes ' + opts.groupCount + ' cartas de valor ' + card.value + '">×' + opts.groupCount + '</div>' : '') +
-      '</div>'
-    );
-    return node;
-  }
-
-  function renderPlayersBar() {
-    var bar = document.getElementById('players-bar');
-    bar.innerHTML = '';
-    var current = S.currentPlayer(game);
-    game.players.forEach(function (p) {
-      if (!(p.id in shown.hp)) {
-        shown.hp[p.id] = p.hp;
-        shown.alive[p.id] = p.alive;
-        shown.coins[p.id] = p.coins;
-      }
-      var hp = shown.hp[p.id];
-      var alive = shown.alive[p.id];
-      var pct = hpPct(hp, p.maxHp);
-      var chip = el(
-        '<div class="player-chip' + (p.id === current.id ? ' current' : '') + (alive ? '' : ' dead') + '" data-player-id="' + p.id + '">' +
-          '<div class="pname"><span class="class-icon">' + PX.sprite(D.CLASSES[p.classId].icon, 'sm') + '</span>' + escapeHtml(p.name) + (p.isAI ? ' <span class="ai-badge">IA</span>' : '') + '</div>' +
-          '<div class="pclass">' + D.CLASSES[p.classId].name + '</div>' +
-          '<div class="hp-bar-outer">' +
-            '<div class="hp-bar-ghost" style="width:' + pct + '%"></div>' +
-            '<div class="hp-bar-inner" style="width:' + pct + '%;background:var(--' + hpColor(pct) + ')"></div>' +
-          '</div>' +
-          '<div class="hp-text">' + hp + ' / ' + p.maxHp + ' HP</div>' +
-          '<div class="coin-text">' + coinHtml(shown.coins[p.id]) + '</div>' +
-          (p.artifacts.length ? '<div class="artifact-icons">' + p.artifacts.map(function (a) { return D.ARTIFACTS[a].name; }).join(', ') + '</div>' : '') +
-          '</div>'
-      );
-      if (canUseYep(p)) {
-        var yepBtn = el('<button class="btn btn-small yep-alert" title="Usar Yep!">Yep!</button>');
-        yepBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          var res = S.useYep(game, p.id);
-          if (!res.ok) alert(res.error);
-          renderAll();
-        });
-        chip.appendChild(yepBtn);
-      }
-      bar.appendChild(chip);
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
-    /* En un telefono en horizontal la columna de jugadores puede no entrar entera (5-6
-       jugadores): se desliza para que el jugador del turno quede siempre a la vista. */
-    if (bar.scrollHeight > bar.clientHeight + 1) {
-      var cur = bar.querySelector('.player-chip.current');
-      if (cur) {
-        var top = cur.getBoundingClientRect().top - bar.getBoundingClientRect().top + bar.scrollTop;
-        bar.scrollTop = Math.max(0, top - (bar.clientHeight - cur.offsetHeight) / 2);
-      }
-    }
   }
 
-  /* "N Monedas"; la palabra va aparte para poder ocultarla donde falta espacio. */
-  function coinHtml(n) {
-    return n + '<span class="coin-label"> Monedas</span>';
+  /* Los menos van con su signo, no con guion. */
+  function menos(n) { return '−' + Math.abs(n); }
+
+  function setGame(g) {
+    game = g;
+    shown = { hp: {}, max: {}, alive: {}, coins: {} };
+    hpScheduled = {};
+    coinScheduled = {};
+    revivira = {};
+    shownHandIds = {};
+    limpiarSeleccion();
+    ui.articulo = null;
+    ui.returnDeviceTo = null;
+    ui.mercadoShownFor = '';
+    ui.pendVisto = null;
+    ui.focoPendiente = true;
   }
 
-  function hpPct(hp, maxHp) { return Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100))); }
-  function hpColor(pct) { return pct > 55 ? 'hp-full' : (pct > 25 ? 'hp-mid' : 'hp-low'); }
+  function limpiarSeleccion() {
+    ui.sel = {};
+    ui.apunta = false;
+    ui.daga = false;
+    ui.botin = null;
+    ui.aviso = '';
+    ui.jugada = '';
+  }
 
   function chipEl(playerId) {
     return document.querySelector('#players-bar .player-chip[data-player-id="' + playerId + '"]');
+  }
+  function figuraEl(playerId) {
+    var c = chipEl(playerId);
+    return c && c.querySelector('.cuerpo');
+  }
+  function figuraCenter(playerId) {
+    var f = figuraEl(playerId);
+    return f ? FX.centerOf(f) : null;
+  }
+
+  function humanos() { return game.players.filter(function (p) { return !p.isAI; }); }
+
+  /* Partida local con varias personas en un mismo dispositivo: hay que pasarlo de mano en mano. */
+  function needsHandOff(toId, fromId) {
+    var vivos = humanos().filter(function (p) { return p.alive; }).length;
+    return vivos > 1 && toId !== fromId;
+  }
+
+  /* ---------------- Prevision: el motor de combate sobre copias ---------------- */
+
+  function copia(p) {
+    var c = {};
+    Object.keys(p).forEach(function (k) { c[k] = p[k]; });
+    return c;
+  }
+  var NADIE = { name: '', classId: '', artifacts: [], hp: 999, maxHp: 999 };
+
+  function preverAtaque(player, rival, mano, conDaga) {
+    return global.VA_COMBAT.resolveAttack(copia(player), copia(rival || NADIE), mano, { useDaga: conDaga });
+  }
+  function preverCombate(player, hp, mano, conDaga) {
+    return global.VA_COMBAT.resolveMonsterAttack(copia(player), { name: '', hp: hp }, mano, { useDaga: conDaga });
+  }
+  function preverCura(player, mano) {
+    return global.VA_COMBAT.resolveHeal(copia(player), mano).healed;
+  }
+
+  /* ---------------- Friso: luchadores ---------------- */
+
+  function crearLuchador(p) {
+    var n = el(
+      '<div class="player-chip" data-player-id="' + p.id + '">' +
+        '<div class="figura"><div class="signos"></div><span class="cuerpo"></span></div>' +
+        '<div class="placa"><div class="placa-in">' +
+          '<div class="linea"><span class="pname"></span><span class="pclass">' + escapeHtml(D.CLASSES[p.classId].name) + '</span>' +
+            '<span class="coin-text"></span></div>' +
+          '<div class="linea"><div class="hp-bar-outer"><div class="hp-bar-ghost"></div><div class="hp-bar-inner"></div><svg class="hp-bar-marcas" shape-rendering="crispEdges"></svg></div>' +
+            '<span class="hp-text"></span></div>' +
+        '</div></div>' +
+      '</div>'
+    );
+    n.querySelector('.pname').textContent = p.name;
+    n.addEventListener('click', function () { if (n.classList.contains('blanco')) atacarA(p.id); });
+    n.addEventListener('keydown', function (ev) {
+      if (!n.classList.contains('blanco') || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+      ev.preventDefault();
+      atacarA(p.id);
+    });
+    return n;
+  }
+
+  /* Barras de vida en la misma escala para todos: una clase con menos HP tiene la barra mas corta. */
+  function escalaHp() {
+    return Math.max.apply(null, game.players.map(function (p) { return shown.max[p.id] || p.maxHp; }));
+  }
+  /* Largo de la barra mas larga, en pixeles de dibujo: lo que dejan los numeros en la placa (en una
+     partida larga llegan a «110/110»). */
+  var barra = { clave: '', ancho: 0 };
+  function anchoBarra() {
+    var r = PX.reparto(game.players.length);
+    var u = PX.unidades();
+    var numeros = escalaHp() + '/' + escalaHp();
+    var clave = [r.cols, u.px, u.tx, numeros.length, global.innerWidth].join();
+    if (barra.clave === clave) return barra.ancho;
+    var ideal = r.cols >= 5 || (!u.apaisado && r.cols === 3) ? 28 : (r.cols === 4 ? 48 : (u.apaisado ? 72 : 52));
+    var placa = document.querySelector('#players-bar .placa-in');
+    var sonda = el('<span class="hp-text">' + numeros + '</span>');
+    placa.appendChild(sonda);
+    var cs = global.getComputedStyle(placa);
+    var libre = placa.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - PX.anchoTexto(sonda);
+    placa.removeChild(sonda);
+    barra = { clave: clave, ancho: Math.max(8, Math.min(ideal, Math.floor(libre / u.px) - 2)) };
+    return barra.ancho;
+  }
+
+  function pintarHp(chip, p, hp) {
+    var max = shown.max[p.id];
+    var porHp = anchoBarra() / escalaHp();
+    var ancho = Math.round(max * porHp);
+    var n = hp <= 0 ? 0 : Math.max(2, Math.round(hp * porHp));
+    var inner = chip.querySelector('.hp-bar-inner');
+    chip.querySelector('.hp-bar-outer').style.setProperty('--ancho', ancho);
+    inner.style.setProperty('--n', n);
+    inner.classList.toggle('poca', hp / max <= 0.25);
+    chip.querySelector('.hp-text').textContent = hp + '/' + max;
+    var marcas = '';
+    for (var v = 10; v < max; v += 10) marcas += '<rect x="' + (Math.round(v * porHp) - 1) + '" y="1" width="1" height="3" fill="currentColor"/>';
+    var svg = chip.querySelector('.hp-bar-marcas');
+    if (svg.getAttribute('data-k') !== ancho + ':' + max) {
+      svg.setAttribute('data-k', ancho + ':' + max);
+      svg.setAttribute('viewBox', '0 0 ' + ancho + ' 5');
+      svg.setAttribute('width', '100%');
+      svg.setAttribute('height', '100%');
+      svg.innerHTML = marcas;
+    }
+    return n;
+  }
+
+  function pintarMonedas(chip, n) {
+    chip.querySelector('.coin-text').innerHTML = SPR.svg('moneda') + '<span>' + n + '</span><span class="solo-voz"> monedas</span>';
+  }
+
+  function signosDe(p) {
+    var s = p.artifacts.map(function (a) { return ['m_' + a, D.ARTIFACTS[a].name]; });
+    if (p.espejoRotoActive) s.push(['m_espejo_roto', 'Espejo Roto activo']);
+    if (p.manoFriaActive) s.push(['m_mano_fria', 'Mano Fría activa']);
+    return s;
   }
 
   function canUseYep(player) {
@@ -142,833 +224,1012 @@
     return player.lootBag.indexOf('yep') !== -1 && game.flags.nieblaTurnsLeft <= 0;
   }
 
+  function renderFriso() {
+    var bar = $('players-bar');
+    var friso = $('friso');
+    if (bar.__juego !== game) {
+      bar.__juego = game;
+      bar.innerHTML = '';
+      game.players.forEach(function (p) {
+        shown.hp[p.id] = p.hp;
+        shown.max[p.id] = p.maxHp;
+        shown.alive[p.id] = p.alive;
+        shown.coins[p.id] = p.coins;
+        bar.appendChild(crearLuchador(p));
+      });
+      var viejo = friso.querySelector('.tablero');
+      if (viejo) viejo.parentNode.removeChild(viejo);
+      if (game.players.length === 2) friso.appendChild(el('<span class="tablero">' + SPR.svg('tablero') + '</span>'));
+    }
+    var r = PX.reparto(game.players.length);
+    bar.style.setProperty('--cols', r.cols);
+    friso.setAttribute('data-cols', r.cols);
+    friso.setAttribute('data-filas', r.filas);
+
+    var v = vista();
+    var turno = quienDecide();
+    var blancos = blancosPosibles();
+    friso.classList.toggle('apuntando', ui.apunta);
+
+    game.players.forEach(function (p, i) {
+      var chip = bar.children[i];
+      var alive = shown.alive[p.id];
+      var gana = v === 'final' && game.winnerId === p.id;
+      chip.classList.toggle('mira-izq', r.miraIzq(i));
+      chip.classList.toggle('dead', !alive);
+      chip.classList.toggle('current', v === 'final' ? gana : (turno && turno.id === p.id));
+      pintarHp(chip, p, shown.hp[p.id]);
+      pintarMonedas(chip, shown.coins[p.id]);
+
+      var signos = signosDe(p);
+      var k = signos.join();
+      var caja = chip.querySelector('.signos');
+      if (caja.getAttribute('data-k') !== k) {
+        caja.setAttribute('data-k', k);
+        caja.innerHTML = signos.map(function (s) { return '<span title="' + s[1] + '">' + SPR.svg(s[0], '', s[1]) + '</span>'; }).join('');
+      }
+
+      var fig = chip.querySelector('.figura');
+      dibujar(fig.querySelector('.cuerpo'), alive ? p.classId : 'estela');
+      ponerQuitar(fig, '.yep', canUseYep(p), function () {
+        var b = el('<button type="button" class="btn yep">¡Yep!</button>');
+        b.title = 'Cancelar: ' + game.lastCancelable.label;
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          var res = S.useYep(game, p.id);
+          if (!res.ok) ui.aviso = res.error;
+          renderAll();
+        });
+        return b;
+      });
+
+      var dano = blancos[p.id];
+      chip.classList.toggle('blanco', dano !== undefined);
+      if (dano !== undefined) {
+        fig.setAttribute('data-dano', menos(dano));
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('tabindex', '0');
+        chip.setAttribute('aria-label', 'Atacar a ' + p.name + ': ' + dano + ' de daño');
+      } else {
+        chip.removeAttribute('role');
+        chip.removeAttribute('tabindex');
+        chip.removeAttribute('aria-label');
+      }
+    });
+    Array.prototype.forEach.call(bar.children, medirClase);
+    colocarTablero();
+    renderGrietas();
+  }
+
+  /* El nombre de la clase se muestra solo si cabe entero entre el del jugador y las monedas. */
+  function medirClase(chip) {
+    var n = chip.querySelector('.pclass');
+    n.hidden = false;
+    n.hidden = PX.anchoTexto(n) > n.getBoundingClientRect().width + 0.2;
+  }
+
+  /* Cambia el dibujo de una figura solo si es otro. Los caidos dejan su estela en el friso. */
+  function dibujar(nodo, nombre) {
+    if (!nodo || nodo.getAttribute('data-d') === nombre) return;
+    nodo.setAttribute('data-d', nombre);
+    nodo.innerHTML = SPR.svg(nombre);
+  }
+
+  function ponerQuitar(padre, selector, hace, crear) {
+    var hay = padre.querySelector(selector);
+    if (hace && !hay) {
+      var n = crear();
+      padre.appendChild(typeof n === 'string' ? el(n) : n);
+    } else if (!hace && hay) hay.parentNode.removeChild(hay);
+  }
+
+  /* El tablero de juego se apoya en la linea de suelo de los luchadores. */
+  function colocarTablero() {
+    var t = document.querySelector('#friso .tablero');
+    var placa = document.querySelector('#players-bar .placa');
+    if (!t || !placa) return;
+    t.style.bottom = placa.offsetHeight + 'px';
+    t.hidden = !!escena.spec;
+  }
+
+  function renderGrietas() {
+    var caja = $('grietas');
+    var bar = $('players-bar');
+    var px = PX.unidades().px;
+    var w = Math.ceil(caja.parentNode.clientWidth / px);
+    var h = Math.ceil(caja.parentNode.clientHeight / px);
+    var caidos = game.players.filter(function (p) { return !shown.alive[p.id]; });
+    var k = [w, h].concat(caidos.map(function (p) { return p.id; })).join();
+    if (caja.getAttribute('data-k') === k) return;
+    caja.setAttribute('data-k', k);
+    caja.innerHTML = caidos.map(function (p) {
+      var i = game.players.indexOf(p);
+      var c = bar.children[i];
+      /* Baja desde lo alto de su fila hasta el suelo que pisaba. */
+      var y0 = c.offsetTop ? bar.offsetTop + c.offsetTop : 0;
+      var y1 = bar.offsetTop + c.offsetTop + c.querySelector('.figura').offsetHeight;
+      return FX.grieta(i + 3, Math.round((bar.offsetLeft + c.offsetLeft + c.offsetWidth / 2) / px), Math.round(y0 / px), Math.round(y1 / px), w, h);
+    }).join('');
+  }
+
+  /* ---------------- Friso: escena (monstruo o gusano frente al luchador) ---------------- */
+
+  var escena = { spec: null };
+
+  function especPendiente() {
+    var p = game.pending;
+    if (!p || game.gameOver) return null;
+    if (p.type === 'monster') return especMonstruo(p.monsterId, p.playerId, p.hp, p.maxHp);
+    if (p.type === 'wanderer') return especGusano(p.playerId, 'pide');
+    return null;
+  }
+  function especMonstruo(id, playerId, hp, maxHp) {
+    return { clave: 'm:' + id + ':' + playerId, dibujo: id, nombre: D.MONSTERS[id].name, playerId: playerId, hp: hp, maxHp: maxHp };
+  }
+  function especGusano(playerId, estado) {
+    return { clave: 'g:' + playerId, dibujo: 'gusano_' + estado, nombre: D.WANDERERS.gusano.name, playerId: playerId, gusano: true };
+  }
+
+  function renderEscena() {
+    if (fxPending > 0) return; /* mientras hay efectos en marcha, la escena es suya */
+    var spec = especPendiente();
+    if (spec) ponerEscena(spec);
+    else quitarEscena();
+  }
+
+  function ponerEscena(spec) {
+    var caja = $('escena');
+    var chip = chipEl(spec.playerId);
+    if (!chip) return;
+    var nueva = !escena.spec || escena.spec.clave !== spec.clave;
+    escena.spec = spec;
+    if (nueva) {
+      caja.innerHTML = '<div class="actor ' + (spec.gusano ? 'brota' : 'entra') + '"><span class="cuerpo"></span></div><div class="rotulo"></div>';
+    }
+    dibujarActor(spec.dibujo);
+    colocarEscena();
+    rotular(spec.gusano ? '<p>¡Tengo hambre!</p>' : barraMonstruo(spec), spec.gusano && '<p>¡Hambre!</p>');
+  }
+
+  function dibujarActor(nombre) { dibujar(document.querySelector('#escena .cuerpo'), nombre); }
+
+  /* La placa del visitante: nombre en la primera linea y vida (o lo que dice) en la segunda.
+     `corto`: lo que dice cuando la placa es estrecha. */
+  function rotular(html, corto) {
+    var r = document.querySelector('#escena .rotulo');
+    if (!r || !escena.spec) return;
+    escena.dice = [html, corto];
+    r.innerHTML = '<h3>' + escapeHtml(escena.spec.nombre) + '</h3><div class="linea">' + html + '</div>';
+    if (corto && PX.anchoTexto(r.lastChild) > r.lastChild.getBoundingClientRect().width) r.lastChild.innerHTML = corto;
+    /* Si el nombre no cabe: letra mas pequena, y si tampoco, solo la primera palabra (el titulo del
+       panel lo dice entero). */
+    var h = r.firstChild;
+    function cabe() { return PX.anchoTexto(h) <= h.getBoundingClientRect().width + 0.2; }
+    if (!cabe()) h.className = 'chico';
+    if (!cabe()) h.textContent = escena.spec.nombre.split(' ')[0];
+  }
+
+  function barraMonstruo(spec) {
+    if (!spec.hp && spec.hp !== 0) return '';
+    var max = spec.maxHp || spec.hp;
+    /* En la misma escala que la vida de los luchadores, salvo que tenga mas que todos ellos. */
+    var porHp = anchoBarra() / Math.max(escalaHp(), max);
+    return '<div class="hp-bar-outer" style="--ancho:' + Math.max(4, Math.round(max * porHp)) + '"><div class="hp-bar-inner" style="--n:' + Math.round(spec.hp * porHp) + '"></div></div>' +
+      '<span class="hp-text">' + spec.hp + '/' + max + '</span>';
+  }
+
+  /* El visitante ocupa la fila desde el luchador hasta el borde al que mira; los rivales que
+     estuvieran ahi le dejan el sitio mientras dura el encuentro. */
+  function colocarEscena() {
+    var caja = $('escena');
+    if (!escena.spec) return;
+    var chip = chipEl(escena.spec.playerId);
+    var bar = $('players-bar');
+    var izq = chip.classList.contains('mira-izq');
+    var x0 = izq ? bar.children[0].offsetLeft : chip.offsetLeft + chip.offsetWidth;
+    /* offsetWidth redondea: con cinco columnas el error ya dejaba fuera al ultimo rival. */
+    var ancho = chip.getBoundingClientRect().width;
+    var x1 = izq ? chip.offsetLeft : bar.children[0].offsetLeft + ancho * PX.reparto(game.players.length).cols;
+    caja.className = izq ? 'escena-izq' : '';
+    caja.style.left = (bar.offsetLeft + x0) + 'px';
+    caja.style.width = (x1 - x0) + 'px';
+    caja.style.top = (bar.offsetTop + chip.offsetTop) + 'px';
+    caja.style.height = chip.offsetHeight + 'px';
+    caja.style.setProperty('--placa', chip.querySelector('.placa').offsetHeight + 'px');
+    Array.prototype.forEach.call(bar.children, function (c) {
+      var ahi = c.offsetLeft >= x0 - 2 && c.offsetLeft + c.offsetWidth <= x1 + 2;
+      c.classList.toggle('tapado', c !== chip && c.offsetTop === chip.offsetTop && ahi);
+    });
+    colocarTablero();
+  }
+
+  /* Con otro tamano de pantalla el nombre puede caber entero (o dejar de caber) y las barras miden otra cosa. */
+  function reponerEscena() {
+    if (!escena.spec) return;
+    colocarEscena();
+    if (escena.spec.gusano) rotular(escena.dice[0], escena.dice[1]);
+    else rotular(barraMonstruo(escena.spec));
+  }
+
+  function quitarEscena() {
+    if (!escena.spec) return;
+    escena.spec = null;
+    $('escena').innerHTML = '';
+    Array.prototype.forEach.call($('players-bar').children, function (c) { c.classList.remove('tapado'); });
+    colocarTablero();
+  }
+
+  function actorEl() { return document.querySelector('#escena .actor'); }
+  function actorCenter() {
+    var a = document.querySelector('#escena .cuerpo');
+    return a ? FX.centerOf(a) : null;
+  }
+
+  /* ---------------- Cronica ---------------- */
+
+  /* No se adelanta a lo que se ve: con un golpe en marcha, espera a que termine. */
   function renderLog() {
-    var list = document.getElementById('log-list');
-    list.innerHTML = game.log.slice(-60).map(function (l) { return '<div>' + escapeHtml(l) + '</div>'; }).join('');
+    if (ocupado()) return;
+    var list = $('log-list');
+    list.innerHTML = game.log.slice(-60).map(function (l) {
+      var corte = /^--- (.*?) \(.*\) ---$/.exec(l);
+      return corte ? '<div class="corte">' + escapeHtml(corte[1]) + '</div>' : '<div>' + escapeHtml(l) + '</div>';
+    }).join('');
+    /* Alto en renglones enteros, para que el de arriba no asome cortado. */
+    list.style.maxHeight = '';
+    var renglon = parseFloat(global.getComputedStyle(list).lineHeight);
+    list.style.maxHeight = Math.max(1, Math.floor(list.clientHeight / renglon)) * renglon + 'px';
     list.scrollTop = list.scrollHeight;
   }
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  /* ---------------- Mano ---------------- */
+
+  var mano = { nodos: {}, alTocar: null };
+
+  function ordenada(hand) {
+    return hand.slice().sort(function (a, b) {
+      return a.value - b.value ||
+        (a.color === b.color ? 0 : (a.color === 'negra' ? -1 : 1)) ||
+        ORDEN_PALO[a.suit] - ORDEN_PALO[b.suit] ||
+        (a.id < b.id ? -1 : 1);
     });
   }
 
-  /* ---------------- Panel de acciones principal ---------------- */
+  function crearCarta(card) {
+    var n = el('<button type="button" class="card' + (card.color === 'roja' ? ' red' : '') + '" data-card-id="' + card.id + '">' + SPR.carta(card.value, card.suit) + '</button>');
+    n.setAttribute('aria-label', card.value + ' de ' + (NOMBRE_PALO[card.suit] || card.suit));
+    n.addEventListener('click', function () { if (mano.alTocar) mano.alTocar(card.id); });
+    return n;
+  }
 
-  function renderActionPanel() {
-    var banner = document.getElementById('phase-banner');
-    var handArea = document.getElementById('hand-area');
-    var controls = document.getElementById('controls');
-    var lootBar = document.getElementById('loot-bar');
-    handArea.innerHTML = '';
-    controls.innerHTML = '';
-    lootBar.innerHTML = '';
-    clearCoach();
-
-    var player = S.currentPlayer(game);
-
-    if (game.phase === 'action') {
-      if (player.isAI) {
-        banner.textContent = 'Turno de ' + player.name + ' (IA) - decidiendo su jugada...';
-      } else {
-        banner.textContent = 'Turno de ' + player.name + ' - fase de accion.';
-        renderHandForAction(player, handArea);
-        renderActionControls(player, controls);
-        renderLootBar(player, lootBar);
-        if (game.isTutorial) {
-          var uiState = { declaredType: ui.declaredType, selectedCount: selectedCardIdsArray().length, hasTarget: !!ui.targetId };
-          showCoach(global.VA_COACH.actionHint(player.hand.length > 0, uiState));
-        }
-      }
-    } else if (game.phase === 'drawing') {
-      banner.textContent = 'Turno de ' + player.name + (player.isAI ? ' (IA)' : '') + ' - robando cartas...';
-    } else if (game.phase === 'end_of_turn') {
-      if (player.isAI) {
-        banner.textContent = 'Turno de ' + player.name + ' (IA) - terminando su turno...';
-      } else {
-        banner.textContent = 'Turno de ' + player.name + ' - fin de turno: convierte cartas sueltas en Monedas si quieres.';
-        renderHandForDiscard(player, handArea);
-        var endBtn = el('<button class="btn btn-primary">Terminar turno</button>');
-        endBtn.addEventListener('click', function () {
-          S.finishEndOfTurn(game, player.id);
-          renderAll();
-        });
-        controls.appendChild(endBtn);
-        if (game.isTutorial) {
-          var hasLoose = player.hand.some(function (c) { return S.isCardLoose(player.hand, c); });
-          showCoach(global.VA_COACH.endOfTurnHint(hasLoose));
-        }
-      }
-    } else {
-      banner.textContent = '';
+  /*
+   * o.tapada: boca abajo, sin decir cuantas ni cuales.
+   * o.usable(card): se puede tocar.  o.alTocar(id)  o.precio(card): monedas que da al descartarla.
+   * Las cartas del mismo valor y color salen juntas, montadas una sobre otra: una pareja o una
+   * tercia se ve sin contar. El orden no cambia al elegir, para que no se muevan bajo el dedo.
+   */
+  function renderMano(player, o) {
+    o = o || {};
+    var area = $('hand-area');
+    var clave = player.id + (o.tapada ? ':tapada' : '');
+    if (area.getAttribute('data-de') !== clave) {
+      area.innerHTML = '';
+      area.className = '';
+      area.setAttribute('data-de', clave);
+      mano.nodos = {};
     }
+    mano.alTocar = o.alTocar || null;
+    if (o.tapada) {
+      while (area.children.length < D.HAND_SIZE) area.appendChild(el('<span class="card tapada">' + SPR.dorso() + '</span>'));
+      separar(area, [0, 1, 2, 3, 4]);
+      return;
+    }
+
+    var cartas = ordenada(player.hand);
+    var nuevas = cartasNuevas(player);
+    var quedan = {};
+    cartas.forEach(function (c) { quedan[c.id] = true; });
+    Object.keys(mano.nodos).forEach(function (id) {
+      if (quedan[id]) return;
+      if (mano.nodos[id].parentNode) mano.nodos[id].parentNode.removeChild(mano.nodos[id]);
+      delete mano.nodos[id];
+    });
+    cartas.forEach(function (c, i) {
+      var n = mano.nodos[c.id];
+      if (!n) {
+        n = mano.nodos[c.id] = crearCarta(c);
+        if (c.id in nuevas) {
+          n.classList.add('reparte');
+          n.style.animationDelay = (nuevas[c.id] * 60) + 'ms';
+          n.addEventListener('animationend', function () { n.classList.remove('reparte'); n.style.animationDelay = ''; });
+        }
+      }
+      if (area.children[i] !== n) area.insertBefore(n, area.children[i] || null);
+      var usable = o.usable ? !!o.usable(c) : !!o.alTocar;
+      var sel = !!ui.sel[c.id];
+      n.disabled = !usable;
+      n.classList.toggle('apagada', !usable && !!o.usable);
+      n.classList.toggle('selected', sel);
+      if (o.elegir) n.setAttribute('aria-pressed', sel);
+      else n.removeAttribute('aria-pressed');
+      var precio = o.precio && o.precio(c);
+      var viejo = n.querySelector('.precio-carta');
+      if (viejo) n.removeChild(viejo);
+      if (precio) n.appendChild(el('<span class="precio-carta">+' + precio + SPR.svg('moneda') + '</span>'));
+    });
+    separar(area, cartas.map(function (c) { return c.color + c.value; }));
+    if (!cartas.length) area.innerHTML = '';
   }
 
-  function showCoach(text) {
-    var panel = document.getElementById('coach-panel');
-    if (!panel) return;
-    panel.hidden = false;
-    panel.innerHTML = '<span class="coach-icon">' + PX.sprite('\uD83D\uDCA1', 'sm') + '</span><span>' + escapeHtml(text) + '</span>';
-  }
-
-  function clearCoach() {
-    var panel = document.getElementById('coach-panel');
-    if (!panel) return;
-    panel.hidden = true;
-    panel.innerHTML = '';
+  /* Huecos entre cartas: juntas las iguales, y todas mas apretadas si no entran en el ancho. */
+  function separar(area, grupos) {
+    var px = PX.unidades().px;
+    var libre = Math.floor(area.clientWidth / px);
+    var n = grupos.length;
+    var pegadas = grupos.filter(function (g, i) { return i && g === grupos[i - 1]; }).length;
+    var sueltas = n - 1 - pegadas;
+    var junto = -9;
+    var aparte = 4;
+    function total() { return n * SPR.ANCHO + pegadas * junto + sueltas * aparte; }
+    while (total() > libre && (junto > -25 || aparte > -25)) {
+      if (junto > -20) junto -= 1;
+      if (total() > libre && aparte > -25) aparte -= 1;
+      else if (junto <= -20 && junto > -25) junto -= 1;
+    }
+    Array.prototype.forEach.call(area.children, function (c, i) {
+      var pegada = i && grupos[i] === grupos[i - 1];
+      c.style.setProperty('--sep', pegada ? junto : aparte);
+      c.classList.toggle('monta', !!i && (pegada ? junto : aparte) < 1);
+    });
+    area.classList.toggle('desborda', total() > libre);
   }
 
   /* Marca las cartas nuevas desde el ultimo render de la mano de este jugador (robo,
      inicio de turno, carta robada/recibida) para que entren con animacion de reparto. */
-  function markNewCards(player) {
+  function cartasNuevas(player) {
     var prev = shownHandIds[player.id] || {};
     var next = {};
-    var newOnes = {};
-    var order = 0;
+    var nuevas = {};
+    var orden = 0;
     player.hand.forEach(function (c) {
       next[c.id] = true;
-      if (!prev[c.id]) { newOnes[c.id] = order; order += 1; }
+      if (!prev[c.id]) { nuevas[c.id] = orden; orden += 1; }
     });
     shownHandIds[player.id] = next;
-    return newOnes;
+    return nuevas;
   }
 
-  function applyDealIn(node, newOnes, cardId) {
-    if (!(cardId in newOnes)) return;
-    node.classList.add('deal-in');
-    node.style.animationDelay = (newOnes[cardId] * 70) + 'ms';
+  function idsSel() { return Object.keys(ui.sel); }
+
+  function alternar(id) {
+    if (ui.sel[id]) delete ui.sel[id];
+    else ui.sel[id] = true;
+    ui.apunta = false;
+    ui.botin = null;
+    ui.aviso = '';
+    renderAll();
   }
 
-  /* Cartas seleccionadas que ya forman parte de una combinacion (misma carta y color
-     repetidos, o una Escalera 1-5 negra completa). Devuelve id -> clave de grupo. */
-  function linkedGroups(selectedCards) {
-    var counts = {};
-    selectedCards.forEach(function (c) {
-      var k = c.color + c.value;
-      counts[k] = (counts[k] || 0) + 1;
-    });
-    var linked = {};
-    selectedCards.forEach(function (c) {
-      var k = c.color + c.value;
-      if (counts[k] >= 2) linked[c.id] = k;
-    });
-    var blacks = selectedCards.filter(function (c) { return c.color === 'negra'; });
-    var values = blacks.map(function (c) { return c.value; }).sort().join('');
-    if (blacks.length === 5 && values === '12345') {
-      blacks.forEach(function (c) { linked[c.id] = 'escalera'; });
-    }
-    return linked;
+  /* ---------------- Piezas de la parte de abajo ---------------- */
+
+  function titulo(html, canta) {
+    var t = $('phase-banner');
+    t.innerHTML = html;
+    t.classList.toggle('canta', !!canta);
+    t.classList.remove('chico');
+    t.classList.toggle('chico', PX.anchoTexto(t) > t.clientWidth);
+  }
+  function detalle(html) {
+    var d = $('detalle');
+    d.innerHTML = ui.aviso ? escapeHtml(ui.aviso) : (html || '');
+    d.classList.toggle('aviso', !!ui.aviso);
   }
 
-  /* Mejor jugada de la seleccion actual (la declarada, o la mas alta entre ataque y curacion). */
-  function bestCombo(selected, isAlquimista) {
-    if (!selected.length) return null;
-    var types = ui.declaredType ? [ui.declaredType] : ['attack', 'heal'];
-    var best = null;
-    types.forEach(function (t) {
-      var r = global.VA_HANDS.evaluateHand(selected, t, isAlquimista);
-      if (r.valid && (!best || r.rank > best.rank)) { best = r; best.type = t; }
-    });
-    return best;
-  }
-
-  function renderHandForAction(player, handArea) {
-    /* Ordenadas por valor para que las parejas/tercias queden juntas a simple vista,
-       y con un contador cuando hay 2 o mas cartas iguales (mismo valor y color) en la
-       mano: eso es justo lo que se necesita para un Duo, Tercia, Poker o Quinta.
-       Dentro de un mismo valor y color, las seleccionadas van primero para que las que
-       forman combinacion queden pegadas y puedan "unirse" visualmente. */
-    var sel = ui.selectedCardIds;
-    var sorted = player.hand.slice().sort(function (a, b) {
-      if (a.value !== b.value) return a.value - b.value;
-      if (a.color !== b.color) return a.color === 'negra' ? -1 : 1;
-      return (sel[b.id] ? 1 : 0) - (sel[a.id] ? 1 : 0);
-    });
-    var counts = {};
-    sorted.forEach(function (c) {
-      var key = c.color + c.value;
-      counts[key] = (counts[key] || 0) + 1;
-    });
-
-    var selectedCards = sorted.filter(function (c) { return sel[c.id]; });
-    var linked = linkedGroups(selectedCards);
-    var newOnes = markNewCards(player);
-    var prevGroup = null;
-    var linkedNodes = [];
-
-    sorted.forEach(function (card) {
-      var key = card.color + card.value;
-      var opts = { selectedMap: sel };
-      if (counts[key] >= 2) opts.groupCount = counts[key];
-      var node = cardNode(card, opts);
-      applyDealIn(node, newOnes, card.id);
-
-      var group = linked[card.id] || null;
-      if (group) {
-        node.classList.add('linked');
-        linkedNodes.push(node);
-        if (!ui.lastLinked[card.id]) node.classList.add('link-in');
-        if (prevGroup === group) node.classList.add('linked-join');
-      }
-      prevGroup = group;
-
-      node.addEventListener('click', function () {
-        if (ui.selectedCardIds[card.id]) delete ui.selectedCardIds[card.id];
-        else ui.selectedCardIds[card.id] = true;
-        renderAll();
-      });
-      handArea.appendChild(node);
-    });
-    ui.lastLinked = linked;
-
-    /* Cuando la seleccion sube a una combinacion nueva (Duo -> Tercia, etc.), su nombre salta. */
-    var combo = bestCombo(selectedCards, player.classId === 'alquimista');
-    var comboKey = combo && combo.rank >= 1 ? combo.levelId + ':' + combo.mainValue : '';
-    if (comboKey && comboKey !== ui.lastComboKey && linkedNodes.length) {
-      var nodesForPop = linkedNodes.slice();
-      var label = combo.levelName.replace(/ \(.*\)$/, '').toUpperCase();
-      global.requestAnimationFrame(function () {
-        var xs = 0;
-        var top = Infinity;
-        nodesForPop.forEach(function (n) {
-          var r = n.getBoundingClientRect();
-          xs += r.left + r.width / 2;
-          top = Math.min(top, r.top);
-        });
-        if (top !== Infinity) FX.comboPop(xs / nodesForPop.length, top - 14, '¡' + label + '!', null, combo.type === 'heal' ? 'heal' : 'attack');
-      });
-    }
-    ui.lastComboKey = comboKey;
-  }
-
-  function selectedCardIdsArray() { return Object.keys(ui.selectedCardIds); }
-
-  /* Vista previa en vivo: en cuanto hay cartas seleccionadas, muestra que mano
-     formarian tanto en Ataque como en Curacion, sin esperar a declarar. Es la
-     respuesta directa a "no se que mano estoy formando". */
-  function buildHandPreview(selected, isAlquimista) {
-    var box = el('<div class="hand-preview"></div>');
-    ['attack', 'heal'].forEach(function (type) {
-      var result = global.VA_HANDS.evaluateHand(selected, type, isAlquimista);
-      var label = type === 'attack' ? 'Como Ataque' : 'Como Curacion';
-      var text;
-      if (result.valid) {
-        text = result.levelName + (result.mainValue !== null ? ' (carta principal ' + result.mainValue + ')' : '') +
-          ' → ' + result.baseValue + (type === 'attack' ? ' de dano' : ' de curacion') + '.';
-      } else {
-        text = result.reason;
-      }
-      var active = ui.declaredType === type;
-      var row = el(
-        '<div class="preview-row' + (active ? ' active' : '') + (result.valid ? '' : ' invalid') + '">' +
-          '<strong>' + label + ':</strong> ' + escapeHtml(text) +
-        '</div>'
-      );
-      box.appendChild(row);
-    });
-    return box;
-  }
-
-  function renderActionControls(player, controls) {
-    var group1 = el('<div class="group"></div>');
-    var atkBtn = el('<button class="btn' + (ui.declaredType === 'attack' ? ' btn-primary' : '') + '">Declarar Ataque</button>');
-    var healBtn = el('<button class="btn' + (ui.declaredType === 'heal' ? ' btn-primary' : '') + '">Declarar Curacion</button>');
-    var passBtn = el('<button class="btn">Pasar sin jugar</button>');
-    atkBtn.addEventListener('click', function () { ui.declaredType = 'attack'; ui.error = ''; renderAll(); });
-    healBtn.addEventListener('click', function () { ui.declaredType = 'heal'; ui.error = ''; renderAll(); });
-    passBtn.addEventListener('click', function () {
-      S.passAction(game, player.id);
-      resetActionUi();
-      renderAll();
-    });
-    group1.appendChild(atkBtn);
-    group1.appendChild(healBtn);
-    group1.appendChild(passBtn);
-    controls.appendChild(group1);
-
-    var selected = selectedCardIdsArray().map(function (id) {
-      return player.hand.filter(function (c) { return c.id === id; })[0];
-    }).filter(Boolean);
-    var isAlquimista = player.classId === 'alquimista';
-
-    if (selected.length > 0) {
-      controls.appendChild(buildHandPreview(selected, isAlquimista));
-    } else {
-      controls.appendChild(el('<div class="info">Toca una o mas cartas de tu mano para ver aqui que jugada formarian.</div>'));
-    }
-
-    if (!ui.declaredType) return;
-
-    if (ui.declaredType === 'attack') {
-      var targetGroup = el('<div class="group"></div>');
-      S.otherAlivePlayers(game, player.id).forEach(function (rival) {
-        var tbtn = el('<button class="btn btn-small' + (ui.targetId === rival.id ? ' btn-primary' : '') + '">' + escapeHtml(rival.name) + '</button>');
-        tbtn.addEventListener('click', function () { ui.targetId = rival.id; renderAll(); });
-        targetGroup.appendChild(tbtn);
-      });
-      controls.appendChild(targetGroup);
-
-      if (S.hasUsableLoot(game, player, 'daga') && player.hp > 4) {
-        var dagaWrap = el('<label class="check-row"><input type="checkbox" id="use-daga-chk"> Usar Daga de Sacrificio (+15, -4 HP)</label>');
-        controls.appendChild(dagaWrap);
-        var chk = dagaWrap.querySelector('input');
-        chk.checked = ui.useDaga;
-        chk.addEventListener('change', function () { ui.useDaga = chk.checked; });
-      }
-    }
-
-    var confirmGroup = el('<div class="group"></div>');
-    var confirmBtn = el('<button class="btn btn-primary">Confirmar jugada</button>');
-    var cancelBtn = el('<button class="btn">Cancelar</button>');
-    confirmBtn.addEventListener('click', function () {
-      if (ui.declaredType === 'attack' && !ui.targetId) { ui.error = 'Elige un objetivo.'; renderAll(); return; }
-      var kind = ui.declaredType === 'heal' ? 'heal' : 'attack';
-      var snaps = snapshotCards('#hand-area .card.selected');
-      var res = S.playHand(game, player.id, selectedCardIdsArray(), ui.declaredType, ui.targetId, ui.useDaga);
-      if (!res.ok) { ui.error = res.error; renderAll(); return; }
-      fxOrigin = FX.mergeCards(snaps, kind);
-      resetActionUi();
-      renderAll();
-    });
-    cancelBtn.addEventListener('click', function () { resetActionUi(); renderAll(); });
-    confirmGroup.appendChild(confirmBtn);
-    confirmGroup.appendChild(cancelBtn);
-    controls.appendChild(confirmGroup);
-
-    if (ui.error) controls.appendChild(el('<div class="error-msg">' + escapeHtml(ui.error) + '</div>'));
-  }
-
-  function renderLootBar(player, lootBar) {
-    var activatable = ['mano_fria', 'espejo_roto', 'transfusion'];
-    var counts = {};
-    player.lootBag.forEach(function (l) { counts[l] = (counts[l] || 0) + 1; });
-    Object.keys(counts).forEach(function (lootId) {
-      if (activatable.indexOf(lootId) === -1) return;
-      var item = D.LOOT[lootId];
-      var btn = el('<button class="btn btn-small">' + item.name + ' x' + counts[lootId] + '</button>');
-      btn.title = item.desc;
-      btn.addEventListener('click', function () {
-        var res = S.activateLoot(game, player.id, lootId);
-        if (!res.ok) alert(res.error);
-        renderAll();
-      });
-      lootBar.appendChild(btn);
-    });
-    if (player.lootBag.indexOf('yep') !== -1) {
-      lootBar.appendChild(el('<span class="info" style="align-self:center">Tienes Yep! disponible: se usa desde la ficha del jugador cuando alguien active algo cancelable.</span>'));
-    }
-  }
-
-  function renderHandForDiscard(player, handArea) {
-    var newOnes = markNewCards(player);
-    player.hand.forEach(function (card) {
-      var loose = S.isCardLoose(player.hand, card);
-      var node = cardNode(card, { looseValue: loose ? card.value : null });
-      applyDealIn(node, newOnes, card.id);
-      if (loose) {
-        node.addEventListener('click', function () {
-          var res = S.discardForCoins(game, player.id, card.id);
-          if (!res.ok) alert(res.error);
-          renderAll();
-        });
-      } else {
-        node.classList.add('disabled');
-      }
-      handArea.appendChild(node);
-    });
-    if (player.hand.length === 0) {
-      handArea.appendChild(el('<div class="info">Mano vacia.</div>'));
-    } else if (!player.hand.some(function (c) { return S.isCardLoose(player.hand, c); })) {
-      handArea.appendChild(el('<div class="info">Ninguna carta suelta disponible para convertir en Monedas.</div>'));
-    }
-  }
-
-  /* ---------------- Overlays ---------------- */
-
-  var lastOverlayKey = '';
-  var overlayEnter = false;
-
-  /* Identifica que ventana se esta mostrando, para animar su entrada solo cuando cambia
-     (y no en cada clic dentro de ella, que tambien re-renderiza). */
-  function overlayKey() {
-    if (game.gameOver) return 'over';
-    if (game.phase === 'pass_device') return 'pass:' + S.currentPlayer(game).id;
-    if (ui.returnDeviceTo) return 'return:' + ui.returnDeviceTo;
-    var p = game.pending;
-    if (!p) return '';
-    if (p.type === 'shop') return 'shop:' + p.index;
-    if (p.type === 'mercado_negro') return 'mercado:' + p.cursor;
-    return p.type + ':' + (p.playerId || '') + ':' + (p.monsterId || '');
-  }
-
-  function renderOverlay() {
-    var root = document.getElementById('overlay-root');
-    root.innerHTML = '';
-    var key = overlayKey();
-    if (game.gameOver && fxPending > 0) key = '';
-    overlayEnter = key !== '' && key !== lastOverlayKey;
-    /* Al cambiar de ventana se descarta lo que quedara a medio elegir en la anterior. */
-    if (key !== lastOverlayKey) { ui.fightMode = false; ui.fightSelectedIds = {}; ui.fightUseDaga = false; ui.feedSelectedIds = {}; }
-    lastOverlayKey = key;
-
-    if (game.gameOver) {
-      /* Deja terminar el golpe final antes de tapar la pantalla con el resultado. */
-      if (fxPending > 0) { overlayDeferred = true; return; }
-      root.appendChild(buildGameOverOverlay());
-      return;
-    }
-    if (game.phase === 'pass_device') {
-      root.appendChild(buildPassDeviceOverlay());
-      return;
-    }
-    if (ui.returnDeviceTo) {
-      root.appendChild(buildReturnDeviceOverlay());
-      return;
-    }
-    if (game.pending) {
-      if (game.pending.type === 'monster') root.appendChild(buildMonsterOverlay());
-      else if (game.pending.type === 'shop') root.appendChild(buildShopOverlay());
-      else if (game.pending.type === 'mercado_negro') root.appendChild(buildMercadoOverlay());
-      else if (game.pending.type === 'azazel_choice') root.appendChild(buildAzazelOverlay());
-      else if (game.pending.type === 'wanderer') root.appendChild(buildWandererOverlay());
-    }
-  }
-
-  /* Boton para consultar el Compendio sin cerrar la decision en curso. */
-  function compendiumButton(tabId) {
-    var b = el('<button class="btn btn-small cmp-link">Ver en el Compendio</button>');
-    b.addEventListener('click', function () { global.VA_COMPENDIUM.open(game.durationId, tabId); });
+  /* o: { texto, icono, num, lleno, mudo, marcada, off, foco, ancho, medio, fn }
+     ancho: la fila entera.  medio: comparte fila con el siguiente (tambien en telefonos pequenos). */
+  function boton(o) {
+    var b = el(
+      '<button type="button" class="btn' + (o.lleno ? ' btn-lleno' : '') + (o.mudo ? ' btn-mudo' : '') + (o.marcada ? ' marcada' : '') + (o.ancho ? ' ancho' : '') + (o.medio ? ' medio' : '') + '">' +
+        '<span class="rotulo-btn' + (o.icono || o.num !== undefined ? '' : ' solo') + '">' + (o.icono ? SPR.svg(o.icono) : '') + '<span>' + escapeHtml(o.texto) + '</span></span>' +
+        (o.num !== undefined && o.num !== '' ? '<span class="num">' + o.num + '</span>' : '') +
+      '</button>'
+    );
+    b.disabled = !!o.off;
+    b.setAttribute('data-foco', o.foco || o.texto);
+    if (o.marcada !== undefined) b.setAttribute('aria-pressed', !!o.marcada);
+    b.addEventListener('click', o.fn);
     return b;
   }
 
-  /* Botones principales de una ventana, juntos en una fila. En telefonos en horizontal esa
-     fila queda fija al pie de la ventana (ver style.css), para no tener que buscarlos. */
-  function modalActions(modal, buttons) {
-    var row = el('<div class="modal-actions"></div>');
-    buttons.forEach(function (b) { row.appendChild(b); });
-    modal.appendChild(row);
-    return row;
+  function acciones(lista) {
+    var c = $('controls');
+    c.innerHTML = '';
+    lista.forEach(function (o) {
+      if (!o) return;
+      if (typeof o === 'string') c.appendChild(el('<p class="texto ancho">' + o + '</p>'));
+      else c.appendChild(o.nodeType ? o : boton(o));
+    });
   }
 
-  /* Ventana de una decision que toma la IA: se muestra, pero sin botones (no se decide por ella). */
-  function aiDeciding(modal, player) {
-    if (!player || !player.isAI) return false;
-    modal.appendChild(el('<p class="info">' + escapeHtml(player.name) + ' (IA) esta decidiendo...</p>'));
-    return true;
+  function coach(texto) {
+    var panel = $('coach-panel');
+    panel.hidden = !texto;
+    document.body.classList.toggle('con-coach', !!texto);
+    if (texto) panel.innerHTML = SPR.svg('buho') + '<span>' + escapeHtml(texto) + '</span>';
   }
 
-  /* Partida local con varias personas en un mismo dispositivo: hay que pasarlo de mano en mano. */
-  function needsHandOff(toId, fromId) {
-    var humans = game.players.filter(function (p) { return p.alive && !p.isAI; }).length;
-    return humans > 1 && toId !== fromId;
+  function nombreMano(r) { return r.levelName.replace(/ \(.*\)$/, ''); }
+
+  /* De donde sale el numero: "15 + 3 · Gladiador +3". */
+  function desglose(r, player, tipo, conDaga) {
+    var nivel = global.VA_HANDS.LEVELS[r.levelId];
+    var partes = [nivel.fixed !== undefined ? nivel.fixed + ' fijo' : (nivel.floor ? nivel.floor + ' + ' + r.mainValue : 'valor ' + r.mainValue)];
+    if (tipo === 'attack') {
+      if (player.classId === 'gladiador') partes.push('Gladiador +3');
+      if (player.classId === 'taumaturgo') partes.push('Taumaturgo −4');
+      if (conDaga) partes.push('Daga +15');
+    } else if (player.classId === 'taumaturgo') partes.push('Taumaturgo ×1,5');
+    return partes.join(' · ');
+  }
+
+  function leerSeleccion(player) {
+    var cartas = player.hand.filter(function (c) { return ui.sel[c.id]; });
+    var alq = player.classId === 'alquimista';
+    function mirar(tipo) {
+      if (!cartas.length) return null;
+      var r = global.VA_HANDS.evaluateHand(cartas, tipo, alq);
+      return r.valid ? r : null;
+    }
+    return { cartas: cartas, at: mirar('attack'), cu: mirar('heal') };
+  }
+
+  /* El nombre de la combinacion ocupa el sitio del titulo, y salta cuando mejora. */
+  function cantar(at, cu) {
+    var trozos = [];
+    if (at) trozos.push(SPR.svg('picas') + escapeHtml(nombreMano(at)));
+    if (cu) trozos.push(SPR.svg('corazones') + escapeHtml(nombreMano(cu)));
+    titulo(trozos.join('&ensp;'), true);
+    var mejor = [at, cu].filter(Boolean).sort(function (a, b) { return b.rank - a.rank; })[0];
+    var k = mejor && mejor.rank >= 1 ? mejor.levelId : '';
+    if (k && k !== ui.jugada) FX.pulso($('phase-banner'), 'salta', 260);
+    ui.jugada = k;
+  }
+
+  function hayDaga(player) { return S.hasUsableLoot(game, player, 'daga') && player.hp > 4; }
+
+  function botonDaga(player) {
+    if (!hayDaga(player)) return null;
+    return {
+      texto: 'Daga (−4 HP)', num: '+15', marcada: ui.daga, mudo: !ui.daga, foco: 'daga', ancho: true,
+      fn: function () { ui.daga = !ui.daga; renderAll(); }
+    };
+  }
+
+  /* ---------------- Vistas ---------------- */
+
+  /* Que toca mostrar abajo. Las decisiones nuevas esperan a que terminen los efectos en marcha,
+     para no pedir algo sobre un monstruo que aun no ha salido al friso. */
+  function ocupado() { return fxPending > 0 || !!(game.fxQueue && game.fxQueue.length); }
+
+  function vista() {
+    if (game.gameOver) return ocupado() ? 'espera' : 'final';
+    if (game.phase === 'pass_device') return 'pasar';
+    if (ui.returnDeviceTo) return 'devolver';
+    var p = game.pending;
+    if (p) return ocupado() && ui.pendVisto !== p ? 'espera' : p.type;
+    if (game.phase === 'action' || game.phase === 'end_of_turn') return game.phase;
+    return 'espera';
+  }
+
+  function quienDecide() {
+    var p = game.pending;
+    if (p && game.phase !== 'pass_device') {
+      if (p.type === 'shop') return S.byId(game, global.VA_SHOP.currentShopper(game));
+      if (p.type === 'mercado_negro') return S.byId(game, p.order[p.cursor]);
+      if (p.playerId) return S.byId(game, p.playerId);
+    }
+    return S.currentPlayer(game);
+  }
+
+  /* Rivales a los que se puede apuntar ahora, con el dano que recibirian. */
+  function blancosPosibles() {
+    var out = {};
+    if (!ui.apunta || game.phase !== 'action' || game.pending) return out;
+    var player = S.currentPlayer(game);
+    var at = leerSeleccion(player).at;
+    if (!at) return out;
+    S.otherAlivePlayers(game, player.id).forEach(function (r) {
+      out[r.id] = preverAtaque(player, r, at, ui.daga && hayDaga(player)).damage;
+    });
+    return out;
+  }
+
+  var VISTAS = {
+    action: vistaAccion,
+    end_of_turn: vistaFinDeTurno,
+    espera: vistaEspera,
+    pasar: vistaPasar,
+    devolver: vistaDevolver,
+    monster: vistaMonstruo,
+    wanderer: vistaGusano,
+    mercado_negro: vistaMercado,
+    azazel_choice: vistaAzazel,
+    shop: vistaTienda,
+    final: vistaFinal
+  };
+
+  var ultimaVista = '';
+
+  function renderMesa() {
+    var v = vista();
+    var quien = quienDecide();
+    if (v === 'espera') renderDeferred = true;
+    else if (game.pending) ui.pendVisto = game.pending;
+    /* Al cambiar de momento o de jugador se descarta lo que quedara a medio elegir. */
+    var k = v + ':' + (quien ? quien.id : '') + ':' + (game.pending ? (game.pending.monsterId || '') : '');
+    if (k !== ultimaVista) {
+      var aviso = ui.aviso;
+      limpiarSeleccion();
+      ui.aviso = aviso;
+      ui.articulo = null;
+      ultimaVista = k;
+    }
+    document.body.classList.toggle('practica', !!game.isTutorial);
+    var foco = document.activeElement;
+    var enMesa = foco && $('board').contains(foco);
+    var claveFoco = enMesa && foco.getAttribute('data-foco');
+    /* Quien juega con teclado puede quedarse sin foco: el rival al que apuntaba deja de ser un
+       boton, o no hay botones mientras se ve el golpe. Se le guarda el sitio. */
+    if (enMesa || (foco && $('players-bar').contains(foco))) ui.focoPendiente = true;
+    else if (foco && foco !== document.body && foco.getClientRects().length) ui.focoPendiente = false;
+
+    coach('');
+    $('loot-bar').innerHTML = '';
+    $('board').setAttribute('data-vista', v);
+    var ia = quien && quien.isAI && ['action', 'end_of_turn', 'monster', 'wanderer', 'mercado_negro', 'azazel_choice', 'shop'].indexOf(v) !== -1;
+    if (ia) vistaIA(quien, v);
+    else VISTAS[v](quien);
+
+    /* Los botones se rehacen en cada render: devolver el foco al equivalente (o al primero util). */
+    if (ui.focoPendiente && !$('board').contains(document.activeElement) && !ui.apunta) {
+      var mismo = claveFoco && $('board').querySelector('[data-foco="' + claveFoco.replace(/["\\]/g, '\\$&') + '"]:not(:disabled)');
+      var destino = mismo || $('controls').querySelector('.btn:not(:disabled)') || $('hand-area').querySelector('.card:not(:disabled):not(.tapada)');
+      if (destino) {
+        destino.focus({ preventScroll: true });
+        ui.focoPendiente = false;
+      }
+    }
+  }
+
+  /* Mano a la vista sin poder tocarla: la propia si solo juega una persona, o la de quien tiene
+     el turno. Nunca se ensena la de otro: queda boca abajo. */
+  function manoEnReposo(quien) {
+    var h = humanos();
+    var de = h.length === 1 ? h[0] : quien;
+    if (de) renderMano(de, { tapada: de.isAI });
+  }
+
+  function vistaEspera() {
+    var p = S.currentPlayer(game);
+    titulo('Turno de ' + escapeHtml(p.name));
+    detalle('');
+    manoEnReposo(p);
+    acciones([]);
+  }
+
+  var PENSANDO = {
+    monster: 'Decide si combate o huye.',
+    shop: 'Mira qué comprar en la Tienda.',
+    mercado_negro: 'Elige qué carta pasar.',
+    azazel_choice: 'Elige su recompensa.',
+    wanderer: 'Decide si le da de comer.',
+    end_of_turn: 'Termina su turno.'
+  };
+  function vistaIA(p, v) {
+    titulo('Turno de ' + escapeHtml(p.name));
+    detalle(PENSANDO[v] || 'Piensa su jugada.');
+    manoEnReposo(p);
+    acciones([]);
+  }
+
+  /* --- Pasar el dispositivo --- */
+
+  function vistaPasar() {
+    var next = S.currentPlayer(game);
+    if (game.isTutorial) {
+      titulo('Turno de ' + escapeHtml(next.name));
+      detalle('');
+      manoEnReposo(next);
+      acciones([]);
+      return;
+    }
+    titulo('Pásale el dispositivo a ' + escapeHtml(next.name));
+    detalle('Nadie más debería mirar su mano.');
+    renderMano(next, { tapada: true });
+    acciones([{
+      texto: 'Ver mi mano', lleno: true, ancho: true,
+      fn: function () { limpiarSeleccion(); S.confirmPassDevice(game); renderAll(); }
+    }]);
   }
 
   /* Tras el Mercado Negro el dispositivo quedo en manos de otro jugador: devolverlo antes de
      mostrar otra vez la mano de quien tiene el turno. */
-  function buildReturnDeviceOverlay() {
+  function vistaDevolver() {
     var cur = S.byId(game, ui.returnDeviceTo);
-    var wrap = overlayWrap(
-      '<h3>Devuelve el dispositivo</h3>' +
-      '<p>El Mercado Negro termino. Devuelvele el dispositivo a <strong>' + escapeHtml(cur ? cur.name : '') + '</strong> para que siga su turno.</p>'
-    );
-    wrap.classList.add('overlay-opaque');
-    var btn = el('<button class="btn btn-primary">Seguir</button>');
-    btn.addEventListener('click', function () { ui.returnDeviceTo = null; renderAll(); });
-    modalActions(wrap.querySelector('.modal'), [btn]);
-    return wrap;
+    titulo('Devuélvele el dispositivo a ' + escapeHtml(cur.name));
+    detalle('El Mercado Negro ha terminado y sigue su turno.');
+    renderMano(cur, { tapada: true });
+    acciones([{ texto: 'Seguir mi turno', lleno: true, ancho: true, fn: function () { ui.returnDeviceTo = null; renderAll(); } }]);
   }
 
-  function overlayWrap(innerHtml) {
-    return el('<div class="overlay' + (overlayEnter ? ' enter' : '') + '"><div class="modal">' + innerHtml + '</div></div>');
+  /* --- Turno: jugar una mano --- */
+
+  function vistaAccion(player) {
+    var s = leerSeleccion(player);
+    var rivales = S.otherAlivePlayers(game, player.id);
+    var unico = rivales.length === 1 ? rivales[0] : null;
+    var daga = ui.daga && hayDaga(player);
+    var prev = s.at ? preverAtaque(player, unico, s.at, daga) : null;
+
+    /* El botin primero: en un telefono va al lado de la mano y le quita sitio. */
+    renderBotin(player);
+    renderMano(player, { elegir: true, alTocar: alternar });
+
+    if (!s.cartas.length) {
+      ui.jugada = '';
+      titulo('Turno de ' + escapeHtml(player.name));
+      detalle(player.hand.length ? 'Cartas negras para atacar, rojas para curarte.' : 'No te quedan cartas en la mano.');
+    } else {
+      cantar(s.at, s.cu);
+      if (s.at && s.cu && player.classId !== 'alquimista') detalle('Ojo: las cartas del otro color se pierden.');
+      else if (s.at && s.cu) detalle(desglose(s.at, player, 'attack', daga) + ' o ' + desglose(s.cu, player, 'heal'));
+      else if (s.at) detalle(desglose(s.at, player, 'attack', daga) + (prev && prev.reflect ? ' · te devuelve ' + prev.reflect : ''));
+      else if (s.cu) detalle(preverCura(player, s.cu) ? desglose(s.cu, player, 'heal') : 'Ya tienes la vida al máximo.');
+    }
+
+    if (ui.botin) {
+      accionesDeBotin(player);
+    } else if (ui.apunta) {
+      titulo('¿A quién atacas?');
+      acciones(['Toca a un rival en el friso.', { texto: 'Volver', ancho: true, fn: function () { ui.apunta = false; renderAll(); } }]);
+    } else {
+      acciones([
+        { texto: unico ? 'Atacar a ' + unico.name : 'Atacar', icono: 'picas', num: prev ? prev.damage : '', lleno: !!s.at, off: !s.at, foco: 'atacar', ancho: true,
+          fn: function () {
+            if (unico) { atacarA(unico.id); return; }
+            ui.apunta = true;
+            renderAll();
+            var primero = document.querySelector('#players-bar .blanco');
+            if (primero) primero.focus({ preventScroll: true });
+          } },
+        botonDaga(player),
+        { texto: 'Curarme', icono: 'corazones', num: s.cu ? '+' + preverCura(player, s.cu) : '', lleno: !!s.cu && !s.at, off: !s.cu, foco: 'curar', fn: function () { jugar(player, 'heal', null); } },
+        { texto: 'Pasar', mudo: true, foco: 'pasar', fn: function () { S.passAction(game, player.id); renderAll(); } }
+      ]);
+    }
+    if (game.isTutorial) coach(global.VA_COACH.actionHint(player.hand.length > 0, { elegidas: s.cartas.length, ataque: !!s.at, cura: !!s.cu }));
   }
 
-  function buildPassDeviceOverlay() {
-    var next = S.currentPlayer(game);
-    var wrap = overlayWrap(
-      '<h3>Pasa el dispositivo</h3>' +
-      '<p>Es el turno de <strong>' + escapeHtml(next.name) + '</strong> (' + D.CLASSES[next.classId].name + ').</p>' +
-      '<p class="hint">Los demas jugadores no deberian mirar la pantalla ahora.</p>'
-    );
-    var btn = el('<button class="btn btn-primary">Ver mi mano</button>');
-    btn.addEventListener('click', function () {
-      resetActionUi();
-      S.confirmPassDevice(game);
-      renderAll();
+  function atacarA(targetId) { jugar(S.currentPlayer(game), 'attack', targetId); }
+
+  function jugar(player, tipo, targetId) {
+    var snaps = snapshotCards();
+    var conDaga = tipo === 'attack' && ui.daga && hayDaga(player);
+    var res = S.playHand(game, player.id, idsSel(), tipo, targetId, conDaga);
+    if (!res.ok) { ui.aviso = res.error; renderAll(); return; }
+    fxOrigin = snaps;
+    limpiarSeleccion();
+    renderAll();
+  }
+
+  /* --- Botin en la mano --- */
+
+  function renderBotin(player) {
+    var bar = $('loot-bar');
+    if (player.lootBag.indexOf(ui.botin) === -1) ui.botin = null;
+    var veces = {};
+    player.lootBag.forEach(function (l) { veces[l] = (veces[l] || 0) + 1; });
+    Object.keys(veces).forEach(function (id) {
+      var b = el('<button type="button" class="pieza' + (ui.botin === id ? ' elegida' : '') + '" data-foco="botin:' + id + '">' + SPR.svg(id) +
+        (veces[id] > 1 ? '<span class="veces">×' + veces[id] + '</span>' : '') + '</button>');
+      b.setAttribute('aria-label', D.LOOT[id].name + (veces[id] > 1 ? ', ' + veces[id] : ''));
+      b.addEventListener('click', function () {
+        ui.botin = ui.botin === id ? null : id;
+        ui.apunta = false;
+        ui.aviso = '';
+        renderAll();
+      });
+      bar.appendChild(b);
     });
-    modalActions(wrap.querySelector('.modal'), [btn]);
-    return wrap;
   }
 
-  function buildGameOverOverlay() {
-    var winner = game.winnerId ? S.byId(game, game.winnerId) : null;
-    var wrap = overlayWrap(
-      '<h3>Partida terminada</h3>' +
-      '<p>' + (winner ? escapeHtml(winner.name) + ' gana la partida.' : 'Todos los jugadores han caido.') + '</p>'
-    );
-    var btn = el('<button class="btn btn-primary">Nueva partida</button>');
-    btn.addEventListener('click', function () { location.reload(); });
-    modalActions(wrap.querySelector('.modal'), [btn]);
-    return wrap;
+  function accionesDeBotin(player) {
+    var id = ui.botin;
+    var niebla = game.flags.nieblaTurnsLeft > 0 && id !== 'bolsa_oro';
+    var activable = ACTIVABLES.indexOf(id) !== -1;
+    titulo(escapeHtml(D.LOOT[id].name));
+    detalle(niebla ? 'Con Niebla de Guerra no se puede usar botín.' : escapeHtml(USO_BOTIN[id] || D.LOOT[id].desc));
+    acciones([
+      activable ? { texto: 'Usar', lleno: !niebla, off: niebla, medio: true, foco: 'usar', fn: function () {
+        var res = S.activateLoot(game, player.id, id);
+        ui.botin = null;
+        ui.aviso = res.ok ? '' : res.error;
+        renderAll();
+      } } : null,
+      { texto: 'Volver', medio: activable, ancho: !activable, fn: function () { ui.botin = null; renderAll(); } }
+    ]);
   }
 
-  function buildMonsterOverlay() {
+  /* --- Fin de turno --- */
+
+  function vistaFinDeTurno(player) {
+    var sueltas = player.hand.filter(function (c) { return S.isCardLoose(player.hand, c); });
+    function suelta(c) { return sueltas.indexOf(c) !== -1; }
+    titulo('Fin de turno');
+    detalle(sueltas.length ? 'Toca las cartas sueltas que quieras vender.' :
+      (player.hand.length ? 'Las cartas que te quedan forman pareja: no se venden.' : 'No te quedan cartas.'));
+    renderMano(player, {
+      usable: suelta,
+      precio: function (c) { return suelta(c) ? c.value : 0; },
+      alTocar: function (id) {
+        var res = S.discardForCoins(game, player.id, id);
+        ui.aviso = res.ok ? '' : res.error;
+        renderAll();
+      }
+    });
+    acciones([{ texto: 'Terminar turno', lleno: true, ancho: true, fn: function () { S.finishEndOfTurn(game, player.id); renderAll(); } }]);
+    if (game.isTutorial) coach(global.VA_COACH.endOfTurnHint(sueltas.length > 0));
+  }
+
+  /* --- Monstruo --- */
+
+  function vistaMonstruo(player) {
     var pend = game.pending;
-    var player = S.byId(game, pend.playerId);
     var rules = D.durationOf(game.durationId);
     var penalty = D.monsterPenalty(pend.monsterId, game.durationId);
-    var canFight = global.VA_MONSTERS.canFight(game, player.id);
-    var extras = [];
-    if (pend.cofreBoosted) extras.push('+5 por Cofre Mimetico');
-    if (player.classId === 'cleptomano') extras.push('+4 contra el Cleptomano');
-    var wrap = overlayWrap(
-      '<h3><span class="monster-icon">' + PX.sprite(D.MONSTERS[pend.monsterId].icon, 'md') + '</span> Encuentro: ' + escapeHtml(pend.monsterName) + '</h3>' +
-      '<p>HP del monstruo: <strong>' + pend.hp + '</strong>' + (pend.wounds ? ' / ' + pend.maxHp + ' (herido)' : '') +
-        (extras.length ? ' <span class="hint">(' + extras.join(', ') + ')</span>' : '') + '</p>' +
-      '<p>Si huyes o pierdes: <strong class="danger-text">-' + penalty + ' HP</strong>' +
-        (D.MONSTERS[pend.monsterId].fleeStealsCard ? ' y un rival te roba 1 carta' : '') + '.</p>' +
-      (rules.monsterWounds
-        ? '<p class="hint">Para matarlo necesitas ' + pend.hp + ' de dano. Si no llegas, el dano que le hagas se queda: vuelve a tu mazo herido.</p>'
-        : '<p class="hint">Referencia de dificultad: ' + pend.minLabel + '. La regla real es: dano total &gt;= HP del monstruo.</p>')
-    );
-    var modal = wrap.querySelector('.modal');
-    if (aiDeciding(modal, player)) return wrap;
+    var puede = global.VA_MONSTERS.canFight(game, player.id);
+    var roba = D.MONSTERS[pend.monsterId].fleeStealsCard;
+    var s = leerSeleccion(player);
+    var daga = ui.daga && hayDaga(player);
+    var prev = s.at ? preverCombate(player, pend.hp, s.at, daga) : null;
 
-    if (game.isTutorial && !player.isAI) {
-      modal.appendChild(el('<p class="coach-line">' + escapeHtml(global.VA_COACH.monsterHint(pend, ui.fightMode, Object.keys(ui.fightSelectedIds).length, canFight, rules.monsterWounds)) + '</p>'));
+    renderMano(player, { elegir: true, alTocar: alternar });
+
+    if (s.at) {
+      cantar(s.at, null);
+      detalle(desglose(s.at, player, 'attack', daga) + (prev.win ? ' · <strong>lo vences</strong>' :
+        ' · le faltan ' + (pend.hp - prev.damage) + (rules.monsterWounds ? ' y queda herido' : '')));
+    } else {
+      ui.jugada = '';
+      titulo('¡' + escapeHtml(pend.monsterName) + '!');
+      detalle(!puede ? 'No tienes cartas de ataque: solo puedes huir.' :
+        'Hazle ' + pend.hp + ' de daño o pierdes ' + penalty + ' HP' + (roba ? ' y una carta' : '') + '.' +
+        (rules.monsterWounds ? ' Sus heridas se quedan.' : ''));
     }
+    var motivos = [];
+    if (pend.cofreBoosted) motivos.push('Cofre +5');
+    if (player.classId === 'cleptomano') motivos.push('tu clase +4');
 
-    if (!ui.fightMode) {
-      var fightBtn = el('<button class="btn btn-primary"' + (canFight ? '' : ' disabled') + '>Combatir' + (canFight ? '' : ' (no tienes cartas de ataque)') + '</button>');
-      var fleeBtn = el('<button class="btn"' + (pend.canFlee ? '' : ' disabled') + '>Huir' + (pend.canFlee ? '' : ' (no permitido)') + '</button>');
-      fightBtn.addEventListener('click', function () {
-        if (!canFight) return;
-        ui.fightMode = true; ui.fightSelectedIds = {}; ui.fightUseDaga = false; renderAll();
-      });
-      fleeBtn.addEventListener('click', function () {
-        if (!pend.canFlee) return;
+    acciones([
+      { texto: 'Combatir', icono: 'picas', num: prev ? prev.damage : '', lleno: !!s.at, off: !s.at, foco: 'combatir', ancho: true, fn: function () {
+        var snaps = snapshotCards();
+        var res = global.VA_MONSTERS.decide(game, player.id, 'fight', idsSel(), daga);
+        if (!res.ok) { ui.aviso = res.error; renderAll(); return; }
+        fxOrigin = snaps;
+        limpiarSeleccion();
+        renderAll();
+      } },
+      botonDaga(player),
+      { texto: pend.canFlee ? 'Huir' : 'No puedes huir', num: pend.canFlee ? menos(penalty) : undefined, off: !pend.canFlee, foco: 'huir', ancho: true, fn: function () {
         var res = global.VA_MONSTERS.decide(game, player.id, 'flee', [], false);
-        if (!res.ok) alert(res.error);
+        if (!res.ok) ui.aviso = res.error;
         renderAll();
-      });
-      modalActions(modal, [fightBtn, fleeBtn, compendiumButton('monstruos')]);
-      return wrap;
-    }
-
-    modal.appendChild(el('<p>Elige las cartas de tu mano para atacar:</p>'));
-    var handDiv = el('<div id="hand-area" style="min-height:auto"></div>');
-    player.hand.forEach(function (card) {
-      var node = cardNode(card, { selectedMap: ui.fightSelectedIds });
-      node.addEventListener('click', function () {
-        if (ui.fightSelectedIds[card.id]) delete ui.fightSelectedIds[card.id];
-        else ui.fightSelectedIds[card.id] = true;
-        renderAll();
-      });
-      handDiv.appendChild(node);
-    });
-    modal.appendChild(handDiv);
-
-    var selected = Object.keys(ui.fightSelectedIds).map(function (id) {
-      return player.hand.filter(function (c) { return c.id === id; })[0];
-    }).filter(Boolean);
-    var preview = selected.length ? global.VA_HANDS.evaluateHand(selected, 'attack', player.classId === 'alquimista') : null;
-    modal.appendChild(el('<p class="info">' + (preview && preview.valid ? preview.levelName + ' -> valor base ' + preview.baseValue : 'Selecciona al menos una carta de ataque.') + '</p>'));
-
-    if (S.hasUsableLoot(game, player, 'daga') && player.hp > 4) {
-      var dagaWrap = el('<label class="check-row check-row-block"><input type="checkbox"> Usar Daga de Sacrificio (+15, -4 HP)</label>');
-      var chk = dagaWrap.querySelector('input');
-      chk.checked = ui.fightUseDaga;
-      chk.addEventListener('change', function () { ui.fightUseDaga = chk.checked; });
-      modal.appendChild(dagaWrap);
-    }
-
-    var confirmBtn = el('<button class="btn btn-primary">Confirmar ataque</button>');
-    var backBtn = el('<button class="btn">Volver</button>');
-    confirmBtn.addEventListener('click', function () {
-      var snaps = snapshotCards('#overlay-root .card.selected');
-      var res = global.VA_MONSTERS.decide(game, player.id, 'fight', Object.keys(ui.fightSelectedIds), ui.fightUseDaga);
-      if (!res.ok) { alert(res.error); return; }
-      fxOrigin = FX.mergeCards(snaps, 'attack');
-      ui.fightMode = false;
-      renderAll();
-    });
-    backBtn.addEventListener('click', function () { ui.fightMode = false; renderAll(); });
-    modalActions(modal, [confirmBtn, backBtn]);
-    return wrap;
+      } },
+      motivos.length && !s.at ? 'Vida extra: ' + motivos.join(', ') + '.' : null
+    ]);
+    if (game.isTutorial) coach(global.VA_COACH.monsterHint(pend, s.cartas.length, puede, rules.monsterWounds, prev));
   }
 
-  function buildShopOverlay() {
-    var pend = game.pending;
-    var shopperId = global.VA_SHOP.currentShopper(game);
-    var player = S.byId(game, shopperId);
-    var wrap = overlayWrap(
-      '<h3>Tienda de la Arena</h3>' +
-      '<p>Turno de <strong>' + escapeHtml(player.name) + '</strong> &middot; ' + player.coins + ' Monedas &middot; Artefactos: ' + player.artifacts.length + '/' + D.MAX_ARTIFACTS + '</p>'
-    );
-    var modal = wrap.querySelector('.modal');
-    modal.classList.add('shop-modal');
-    if (aiDeciding(modal, player)) return wrap;
+  /* --- Gusano Suplicante: alimentarlo con cartas de la mano o negarse --- */
 
-    if (game.isTutorial && !player.isAI) {
-      modal.appendChild(el('<p class="coach-line">' + escapeHtml(global.VA_COACH.shopHint()) + '</p>'));
-    }
-    modal.appendChild(compendiumButton('botin'));
+  function vistaGusano(player) {
+    var W = global.VA_WANDERERS;
+    var w = W.stats(game.durationId);
+    var elegidas = player.hand.filter(function (c) { return ui.sel[c.id]; });
+    var total = W.sumValues(elegidas);
+    var posible = W.canFeed(player);
+    var room = player.maxHp - player.hp;
+    var extra = Math.min(Math.max(0, w.heal - room), W.bonusLeft(game, player));
+    var cura = Math.min(room, w.heal);
+    var takes = Math.ceil(player.coins * w.coinsTakenPct);
+    var bite = Math.max(0, Math.min(w.bite, player.hp - 1));
 
-    modal.appendChild(el('<h4>Botin (uso unico)</h4>'));
-    Object.keys(D.LOOT).forEach(function (id) {
-      var item = D.LOOT[id];
-      if (item.price === null) return;
-      var row = el(
-        '<div class="shop-item"><div><strong>' + item.name + '</strong> (' + item.price + ' Monedas)' +
-        '<div class="desc">' + item.desc + '</div></div></div>'
-      );
-      var btn = el('<button class="btn btn-small">Comprar</button>');
-      btn.disabled = player.coins < item.price;
-      btn.addEventListener('click', function () {
-        var res = global.VA_SHOP.buyLoot(game, player.id, id);
-        if (!res.ok) alert(res.error);
+    var gana = [cura ? '+' + cura + ' HP' : '', extra ? '+' + extra + ' HP máximo' : ''].filter(Boolean).join(' y ');
+    titulo('Un gusano te suplica');
+    detalle(posible ? 'Dale cartas que sumen ' + w.feedNeed + (gana ? ' y ganas ' + gana : ', aunque ya estás al máximo') + '.' :
+      'Tu mano no suma ' + w.feedNeed + ', así que ' + (takes ? 'te quita ' + D.monedas(takes) : 'te muerde') + '.');
+
+    renderMano(player, posible ? { elegir: true, alTocar: alternar } : {});
+    acciones([
+      posible ? { texto: 'Darle de comer', num: total + '/' + w.feedNeed, lleno: total >= w.feedNeed, off: total < w.feedNeed, foco: 'alimentar', ancho: true, fn: function () {
+        var snaps = snapshotCards();
+        var res = W.feed(game, player.id, idsSel());
+        if (!res.ok) { ui.aviso = res.error; renderAll(); return; }
+        fxOrigin = snaps;
+        limpiarSeleccion();
         renderAll();
-      });
-      row.appendChild(btn);
-      modal.appendChild(row);
-    });
-
-    if (player.lootBag.indexOf('bolsa_oro') !== -1) {
-      var bolsaRow = el('<div class="shop-item"><div><strong>Bolsa de Oro</strong><div class="desc">Canjear por 20 Monedas.</div></div></div>');
-      var bolsaBtn = el('<button class="btn btn-small">Canjear</button>');
-      bolsaBtn.addEventListener('click', function () {
-        var res = global.VA_SHOP.redeemBolsaDeOro(game, player.id);
-        if (!res.ok) alert(res.error);
+      } } : null,
+      { texto: posible ? 'No darle nada' : 'Dejarlo ir', num: takes ? menos(takes) + SPR.svg('moneda') : menos(bite) + '<small>HP</small>', lleno: !posible, foco: 'negarse', ancho: true, fn: function () {
+        W.refuse(game, player.id);
+        limpiarSeleccion();
         renderAll();
-      });
-      bolsaRow.appendChild(bolsaBtn);
-      modal.appendChild(bolsaRow);
-    }
-
-    modal.appendChild(el('<h4>Artefactos (pasivos, max 3)</h4>'));
-    Object.keys(D.ARTIFACTS).forEach(function (id) {
-      var item = D.ARTIFACTS[id];
-      var incompatible = item.incompatibleClass === player.classId;
-      var row = el(
-        '<div class="shop-item"><div><strong>' + item.name + '</strong> (' + item.price + ' Monedas)' +
-        '<div class="desc">' + item.desc + (incompatible ? ' - No compatible con tu clase.' : '') + '</div></div></div>'
-      );
-      var btn = el('<button class="btn btn-small">Comprar</button>');
-      btn.disabled = player.coins < item.price || player.artifacts.length >= D.MAX_ARTIFACTS || incompatible || player.artifacts.indexOf(id) !== -1;
-      btn.addEventListener('click', function () {
-        var res = global.VA_SHOP.buyArtifact(game, player.id, id);
-        if (!res.ok) alert(res.error);
-        renderAll();
-      });
-      row.appendChild(btn);
-      modal.appendChild(row);
-    });
-
-    var doneBtn = el('<button class="btn btn-primary">' + escapeHtml(player.name) + ' termina de comprar</button>');
-    doneBtn.addEventListener('click', function () {
-      global.VA_SHOP.doneShopping(game, player.id);
-      renderAll();
-    });
-    modalActions(modal, [doneBtn]);
-    return wrap;
+      } }
+    ]);
+    if (game.isTutorial) coach(global.VA_COACH.wandererHint(posible, total, w.feedNeed, takes, bite));
   }
 
-  function buildMercadoOverlay() {
+  /* --- Mercado Negro: cada uno pasa una carta a su izquierda --- */
+
+  function vistaMercado(player) {
     var pend = game.pending;
-    var pid = pend.order[pend.cursor];
-    var player = S.byId(game, pid);
     var current = S.currentPlayer(game);
     /* Quien tiene el dispositivo ahora: el ultimo que eligio (o quien tiene el turno, al empezar). */
     var holderId = pend.cursor > 0 ? pend.order[pend.cursor - 1] : current.id;
-    var revealKey = pid + ':' + pend.cursor;
-    var wrap = overlayWrap(
-      '<h3>Mercado Negro</h3>' +
-      '<p>Turno de <strong>' + escapeHtml(player.name) + '</strong>: elige 1 carta para pasar a tu izquierda.</p>'
-    );
-    var modal = wrap.querySelector('.modal');
-    if (aiDeciding(modal, player)) return wrap;
+    var revealKey = player.id + ':' + pend.cursor;
 
     /* Pasar y jugar: antes de mostrar la mano de cada uno, que el dispositivo cambie de manos
        (si no, todos verian las manos de todos). */
-    if (player.hand.length > 0 && needsHandOff(pid, holderId) && ui.mercadoShownFor !== revealKey) {
-      wrap.classList.add('overlay-opaque');
-      modal.appendChild(el('<p class="hint">Pasale el dispositivo a <strong>' + escapeHtml(player.name) + '</strong>. Los demas no deberian mirar la pantalla.</p>'));
-      var showBtn = el('<button class="btn btn-primary">Ver mi mano</button>');
-      showBtn.addEventListener('click', function () { ui.mercadoShownFor = revealKey; renderAll(); });
-      modalActions(modal, [showBtn]);
-      return wrap;
-    }
-
-    if (game.isTutorial && !player.isAI) {
-      modal.appendChild(el('<p class="coach-line">' + escapeHtml(global.VA_COACH.mercadoHint()) + '</p>'));
+    if (player.hand.length > 0 && needsHandOff(player.id, holderId) && ui.mercadoShownFor !== revealKey) {
+      titulo('Pásale el dispositivo a ' + escapeHtml(player.name));
+      detalle('Mercado Negro: tiene que elegir una carta sin que la vean.');
+      renderMano(player, { tapada: true });
+      acciones([{ texto: 'Ver mi mano', lleno: true, ancho: true, fn: function () { ui.mercadoShownFor = revealKey; renderAll(); } }]);
+      return;
     }
 
     /* Al terminar el Mercado, si el dispositivo quedo en otras manos, pedir que se devuelva. */
-    function afterMercadoAction() {
-      var stillMercado = game.pending && game.pending.type === 'mercado_negro';
-      if (!stillMercado && needsHandOff(current.id, pid)) ui.returnDeviceTo = current.id;
+    function despues(res) {
+      if (!res.ok) { ui.aviso = res.error; renderAll(); return; }
+      var sigue = game.pending && game.pending.type === 'mercado_negro';
+      if (!sigue && needsHandOff(current.id, player.id)) ui.returnDeviceTo = current.id;
+      limpiarSeleccion();
       renderAll();
     }
 
+    titulo('Mercado Negro');
     if (player.hand.length === 0) {
-      modal.appendChild(el('<p class="info">No tiene cartas para entregar.</p>'));
-      var skipBtn = el('<button class="btn btn-primary">Continuar</button>');
-      skipBtn.addEventListener('click', function () {
-        var res = global.VA_EVENTS.skipMercadoPlayer(game, player.id);
-        if (!res.ok) { alert(res.error); return; }
-        afterMercadoAction();
-      });
-      modalActions(modal, [skipBtn]);
-      return wrap;
+      detalle(escapeHtml(player.name) + ' no tiene cartas que pasar.');
+      renderMano(player);
+      acciones([{ texto: 'Continuar', lleno: true, ancho: true, fn: function () { despues(global.VA_EVENTS.skipMercadoPlayer(game, player.id)); } }]);
+      return;
     }
-    var handDiv = el('<div id="hand-area" style="min-height:auto"></div>');
-    player.hand.forEach(function (card) {
-      var node = cardNode(card, {});
-      node.addEventListener('click', function () {
-        var res = global.VA_EVENTS.pickMercadoCard(game, player.id, card.id);
-        if (!res.ok) { alert(res.error); return; }
-        afterMercadoAction();
-      });
-      handDiv.appendChild(node);
-    });
-    modal.appendChild(handDiv);
-    return wrap;
+    var vecino = vecinoIzquierdo(player);
+    var id = idsSel()[0];
+    detalle(escapeHtml(player.name) + ', elige una carta para pasársela a ' + escapeHtml(vecino.name) + '.');
+    renderMano(player, { elegir: true, alTocar: function (cid) {
+      var ya = ui.sel[cid];
+      ui.sel = {};
+      if (!ya) ui.sel[cid] = true;
+      renderAll();
+    } });
+    acciones([{ texto: 'Pasar la carta', lleno: !!id, off: !id, ancho: true, foco: 'pasar-carta', fn: function () {
+      despues(global.VA_EVENTS.pickMercadoCard(game, player.id, id));
+    } }]);
+    if (game.isTutorial) coach(global.VA_COACH.mercadoHint());
   }
 
-
-  function buildAzazelOverlay() {
-    var pend = game.pending;
-    var player = S.byId(game, pend.playerId);
-    var bonus = pend.doubled ? 30 : 15;
-    var count = pend.doubled ? 6 : 3;
-    var wrap = overlayWrap(
-      '<h3>AZAZEL derrotado</h3>' +
-      '<p>' + escapeHtml(player.name) + ', elige tu recompensa:</p>'
-    );
-    var modal = wrap.querySelector('.modal');
-    if (aiDeciding(modal, player)) return wrap;
-
-    if (game.isTutorial && !player.isAI) {
-      modal.appendChild(el('<p class="coach-line">' + escapeHtml(global.VA_COACH.azazelHint()) + '</p>'));
+  /* Mismo recorrido que events.js: el siguiente asiento vivo. */
+  function vecinoIzquierdo(player) {
+    var n = game.order.length;
+    var i = game.order.indexOf(player.id);
+    for (var k = 1; k < n; k += 1) {
+      var c = S.byId(game, game.order[(i + k) % n]);
+      if (c.alive) return c;
     }
-
-    var btn1 = el('<button class="btn btn-primary" style="display:block;margin-bottom:8px;width:100%">+' + bonus + ' HP maximo permanente</button>');
-    var btn2 = el('<button class="btn" style="display:block;width:100%">' + count + ' Cartas Raras (botin/artefactos al azar)</button>');
-    btn1.addEventListener('click', function () {
-      global.VA_MONSTERS.resolveAzazelChoice(game, player.id, 'maxhp');
-      renderAll();
-    });
-    btn2.addEventListener('click', function () {
-      global.VA_MONSTERS.resolveAzazelChoice(game, player.id, 'rare');
-      renderAll();
-    });
-    modalActions(modal, [btn1, btn2]);
-    return wrap;
+    return player;
   }
 
-  /* Gusano Suplicante: alimentarlo con cartas de la mano o negarse. */
-  function buildWandererOverlay() {
-    var pend = game.pending;
-    var W = global.VA_WANDERERS;
-    var w = W.stats(game.durationId);
-    var player = S.byId(game, pend.playerId);
-    var wrap = overlayWrap(
-      '<h3>' + escapeHtml(w.name) + '</h3>' +
-      '<div class="wanderer-side">' +
-        '<div class="wanderer-art">' + FX.wormSvg('beg', overlayEnter ? 'emerge' : '') + '</div>' +
-        '<div class="worm-speech">"¡Tengo tanta hambre...! Dame algo de comer... por favor..."</div>' +
-      '</div>'
-    );
-    var modal = wrap.querySelector('.modal');
-    modal.classList.add('wanderer-modal');
+  /* --- Recompensa de AZAZEL --- */
 
-    if (aiDeciding(modal, player)) return wrap;
+  function vistaAzazel(player) {
+    var doble = game.pending.doubled;
+    titulo('AZAZEL ha caído');
+    detalle(escapeHtml(player.name) + ', elige: más vida para siempre, o botín y artefactos al azar.');
+    renderMano(player);
+    function elegir(que) { return function () { global.VA_MONSTERS.resolveAzazelChoice(game, player.id, que); renderAll(); }; }
+    acciones([
+      { texto: 'HP máximo', num: '+' + (doble ? 30 : 15), lleno: true, ancho: true, foco: 'maxhp', fn: elegir('maxhp') },
+      { texto: 'Al azar', num: '×' + (doble ? 6 : 3), ancho: true, foco: 'raras', fn: elegir('rare') }
+    ]);
+    if (game.isTutorial) coach(global.VA_COACH.azazelHint());
+  }
 
-    var room = player.maxHp - player.hp;
-    var extraLeft = W.bonusLeft(game, player);
-    var takes = Math.ceil(player.coins * w.coinsTakenPct);
-    var bite = Math.max(0, Math.min(w.bite, player.hp - 1));
-    var refuseText = takes > 0
-      ? 'Se enoja y se lleva <strong class="bad">' + takes + ' de tus ' + player.coins + ' Monedas</strong>.'
-      : 'No tienes monedas, asi que te muerde: <strong class="bad">-' + bite + ' HP</strong> (nunca te deja en 0).';
-    var extra = Math.min(Math.max(0, w.heal - room), extraLeft);
-    var feedText;
-    if (room >= w.heal) feedText = 'te cura <strong class="good">+' + w.heal + ' HP</strong>';
-    else if (room > 0) {
-      feedText = 'te cura <strong class="good">+' + room + ' HP</strong>' + (extra > 0
-        ? ' y lo que sobra se vuelve <strong class="good">+' + extra + ' HP maximo</strong> para siempre'
-        : ' (ya no te puede dar mas HP maximo en esta partida)');
-    } else {
-      feedText = extra > 0
-        ? 'ya tienes la vida llena: te da <strong class="good">+' + extra + ' HP maximo</strong> para siempre'
-        : 'ya tienes la vida llena y ya te dio todo el HP maximo posible en esta partida: <strong class="bad">no ganas nada</strong>';
+  /* --- Tienda: un estante de objetos --- */
+
+  function vistaTienda(player) {
+    var shop = global.VA_SHOP;
+    var enVenta = Object.keys(D.LOOT).filter(function (id) { return D.LOOT[id].price !== null; });
+    var area = $('hand-area');
+    area.setAttribute('data-de', 'tienda');
+    area.className = '';
+    mano.nodos = {};
+    var foco = document.activeElement && area.contains(document.activeElement) ? document.activeElement.getAttribute('data-foco') : null;
+
+    function articulo(id, item, impide) {
+      var b = el('<button type="button" class="articulo' + (impide ? ' caro' : '') + (ui.articulo === id ? ' elegida' : '') + '" data-foco="art:' + id + '">' +
+        SPR.svg(id) + '<span class="coste">' + item.price + SPR.svg('moneda') + '</span></button>');
+      b.setAttribute('aria-label', item.name + ', ' + item.price + ' monedas');
+      b.addEventListener('click', function () { ui.articulo = ui.articulo === id ? null : id; ui.aviso = ''; renderAll(); });
+      return b;
     }
-    modal.appendChild(el(
-      '<div class="wanderer-options">' +
-        '<div>🍖 <strong>Alimentarlo:</strong> dale cartas de tu mano que sumen al menos ' + w.feedNeed + '; ' + feedText + '.</div>' +
-        '<div>✋ <strong>Negarte</strong> (o si no te alcanza): ' + refuseText + '</div>' +
-      '</div>'
-    ));
-
-    var selected = player.hand.filter(function (c) { return ui.feedSelectedIds[c.id]; });
-    var total = W.sumValues(selected);
-    var possible = W.canFeed(player);
-
-    if (game.isTutorial) {
-      modal.appendChild(el('<p class="coach-line">' + escapeHtml(global.VA_COACH.wandererHint(possible, total, w.feedNeed, takes, bite)) + '</p>'));
+    function porque(id) {
+      var item = D.LOOT[id] || D.ARTIFACTS[id];
+      if (D.ARTIFACTS[id]) {
+        if (player.artifacts.indexOf(id) !== -1) return 'Ya lo llevas.';
+        if (item.incompatibleClass === player.classId) return 'Tu clase no puede llevarlo.';
+        if (player.artifacts.length >= D.MAX_ARTIFACTS) return 'Ya llevas ' + D.MAX_ARTIFACTS + ' artefactos.';
+      }
+      if (player.coins < item.price) return (item.price - player.coins === 1 ? 'Te falta ' : 'Te faltan ') + D.monedas(item.price - player.coins) + '.';
+      return '';
     }
 
-    if (possible) {
-      var handDiv = el('<div id="hand-area" style="min-height:auto"></div>');
-      player.hand.forEach(function (card) {
-        var node = cardNode(card, { selectedMap: ui.feedSelectedIds });
-        node.addEventListener('click', function () {
-          if (ui.feedSelectedIds[card.id]) delete ui.feedSelectedIds[card.id];
-          else ui.feedSelectedIds[card.id] = true;
-          renderAll();
-        });
-        handDiv.appendChild(node);
-      });
-      modal.appendChild(handDiv);
-      var pct = Math.min(100, Math.round((total / w.feedNeed) * 100));
-      modal.appendChild(el(
-        '<div class="feed-meter' + (total >= w.feedNeed ? ' full' : '') + '"><div style="width:' + pct + '%"></div></div>'
-      ));
-      modal.appendChild(el('<p class="info">Comida elegida: <strong>' + total + ' / ' + w.feedNeed + '</strong>' +
-        (total >= w.feedNeed ? ' — ¡suficiente!' : '') + '</p>'));
-    } else {
-      modal.appendChild(el('<p class="info">Tu mano suma solo ' + W.sumValues(player.hand) + ': no te alcanza para alimentarlo.</p>'));
+    var estante = el('<div class="estante"></div>');
+    estante.appendChild(el('<div class="rotulo-balda"><h3>Botín</h3>Un solo uso</div>'));
+    enVenta.forEach(function (id) { estante.appendChild(articulo(id, D.LOOT[id], porque(id))); });
+    estante.appendChild(el('<div class="rotulo-balda"><h3>Artefactos</h3>Para siempre</div>'));
+    Object.keys(D.ARTIFACTS).forEach(function (id) { estante.appendChild(articulo(id, D.ARTIFACTS[id], porque(id))); });
+    area.innerHTML = '';
+    area.appendChild(estante);
+    if (foco) {
+      var mismo = area.querySelector('[data-foco="' + foco + '"]');
+      if (mismo) mismo.focus({ preventScroll: true });
     }
 
-    var actionBtns = [];
-    if (possible) {
-      var feedBtn = el('<button class="btn btn-primary"' + (total >= w.feedNeed ? '' : ' disabled') + '>Darle de comer</button>');
-      feedBtn.addEventListener('click', function () {
-        var snaps = snapshotCards('#overlay-root .card.selected');
-        var res = W.feed(game, player.id, Object.keys(ui.feedSelectedIds));
-        if (!res.ok) { alert(res.error); return; }
-        fxOrigin = FX.mergeCards(snaps, 'heal');
-        ui.feedSelectedIds = {};
+    titulo('Tienda: compra ' + escapeHtml(player.name));
+    detalle('');
+
+    var id = ui.articulo;
+    var item = id && (D.LOOT[id] || D.ARTIFACTS[id]);
+    var no = id ? porque(id) : '';
+    var bolsa = player.lootBag.indexOf('bolsa_oro') !== -1;
+    acciones([
+      item ? el('<h3 class="ancho">' + escapeHtml(item.name) + '</h3>') : 'Toca un objeto para verlo. Llevas ' + player.artifacts.length + ' de ' + D.MAX_ARTIFACTS + ' artefactos.',
+      item ? escapeHtml(item.desc) : null,
+      item ? { texto: no || 'Comprar', num: no ? undefined : item.price + SPR.svg('moneda'), lleno: !no, off: !!no, ancho: bolsa || !!no, medio: !bolsa && !no, foco: 'comprar', fn: function () {
+        var res = D.LOOT[id] ? shop.buyLoot(game, player.id, id) : shop.buyArtifact(game, player.id, id);
+        ui.aviso = res.ok ? '' : res.error;
         renderAll();
-      });
-      actionBtns.push(feedBtn);
-    }
-    var refuseBtn = el('<button class="btn' + (possible ? '' : ' btn-primary') + '">' + (possible ? 'No darle nada' : 'No me alcanza: dejarlo ir') + '</button>');
-    refuseBtn.addEventListener('click', function () {
-      W.refuse(game, player.id);
-      ui.feedSelectedIds = {};
-      renderAll();
-    });
-    actionBtns.push(refuseBtn);
-    modalActions(modal, actionBtns);
-    return wrap;
+      } } : null,
+      bolsa ? { texto: 'Bolsa de Oro', num: '+20', ancho: !item, medio: !!item, foco: 'bolsa', fn: function () {
+        var res = shop.redeemBolsaDeOro(game, player.id);
+        ui.aviso = res.ok ? '' : res.error;
+        renderAll();
+      } } : null,
+      { texto: item ? 'Salir' : 'Salir de la Tienda', ancho: !item || (!bolsa && !!no), medio: item && (bolsa || !no), lleno: !item, foco: 'terminar', fn: function () { shop.doneShopping(game, player.id); renderAll(); } }
+    ]);
+    if (game.isTutorial) coach(global.VA_COACH.shopHint());
+  }
+
+  /* --- Final --- */
+
+  function vistaFinal() {
+    var winner = game.winnerId ? S.byId(game, game.winnerId) : null;
+    var area = $('hand-area');
+    titulo(winner ? 'Último en pie' : 'Nadie queda en pie');
+    detalle('');
+    area.setAttribute('data-de', 'final');
+    area.className = '';
+    mano.nodos = {};
+    area.innerHTML = '<div class="victoria">' + (winner ? SPR.svg('corona') : '') + '<div><p class="gran-titulo">' + (winner ? 'Gana ' + escapeHtml(winner.name) : 'La arena se los quedó a todos') + '</p>' +
+      '<p class="nota">' + (winner ? D.CLASSES[winner.classId].name + ', con ' + winner.hp + ' de ' + winner.maxHp + ' HP. ' : '') + 'La partida duró ' + game.round + (game.round === 1 ? ' turno.' : ' turnos.') + '</p></div></div>';
+    acciones([{ texto: 'Nueva partida', lleno: true, ancho: true, fn: function () { global.location.reload(); } }]);
   }
 
   /* ---------------- Animaciones ---------------- */
 
-  function snapshotCards(selector) {
-    return Array.prototype.map.call(document.querySelectorAll(selector), function (n) {
-      return { rect: n.getBoundingClientRect(), html: n.outerHTML };
+  function snapshotCards() {
+    return Array.prototype.map.call(document.querySelectorAll('#hand-area .card.selected'), function (n) {
+      return { rect: n.querySelector('.spr').getBoundingClientRect(), html: n.outerHTML };
     });
   }
 
@@ -976,57 +1237,70 @@
     global.requestAnimationFrame(function () { global.requestAnimationFrame(fn); });
   }
 
-  function comboLabel(levelName) {
-    return (levelName || '').replace(/ \(.*\)$/, '').toUpperCase();
-  }
-
-  function chipCenter(playerId) {
+  function lado(playerId) {
     var c = chipEl(playerId);
-    return c ? FX.centerOf(c) : null;
+    return c && c.classList.contains('mira-izq') ? -1 : 1;
   }
 
-  /* Lleva la ficha de un jugador de su HP "mostrado" al real, con la animacion que toque. */
-  function applyHp(playerId) {
+  function dice(playerId, texto, ms) {
+    var f = figuraEl(playerId);
+    if (!f) return;
+    var otras = Array.prototype.filter.call(document.querySelectorAll('#friso .player-chip:not(.tapado) .cuerpo, #escena .cuerpo'), function (n) { return n !== f; });
+    FX.voz(f.getBoundingClientRect(), lado(playerId), texto, ms, otras.map(function (n) { return n.getBoundingClientRect(); }));
+  }
+
+  /* Lleva la vida mostrada de un jugador a la real. `num`: lo que quita (o da) el golpe, que puede
+     no ser la diferencia: el boton anuncio ese numero y es el que hay que ver. */
+  function applyHp(playerId, num) {
     hpScheduled[playerId] = false;
     var p = S.byId(game, playerId);
     if (!p || !(playerId in shown.hp)) return;
+    shown.max[playerId] = p.maxHp;
+    moverHp(p, revivira[playerId] ? 0 : p.hp, p.alive, num);
+  }
+
+  /* Un paso de la vida mostrada, con su numero y su golpe. Un ataque puede tener varios: el precio
+     de la Daga, lo que bebe el Sanguinario, lo que le devuelven. */
+  function moverHp(p, hp, vive, num) {
+    var playerId = p.id;
     var before = shown.hp[playerId];
     var wasAlive = shown.alive[playerId];
-    shown.hp[playerId] = p.hp;
-    shown.alive[playerId] = p.alive;
+    shown.hp[playerId] = hp;
+    shown.alive[playerId] = vive;
     var chip = chipEl(playerId);
     if (!chip) return;
 
-    var delta = p.hp - before;
-    var pct = hpPct(p.hp, p.maxHp);
-    var inner = chip.querySelector('.hp-bar-inner');
+    var delta = hp - before;
     var ghost = chip.querySelector('.hp-bar-ghost');
-    var text = chip.querySelector('.hp-text');
+    var antes = chip.querySelector('.hp-bar-inner').style.getPropertyValue('--n');
+    if (delta < 0) ghost.style.setProperty('--n', antes);
     nextFrame(function () {
-      if (inner) { inner.style.width = pct + '%'; inner.style.background = 'var(--' + hpColor(pct) + ')'; }
-      if (ghost) {
-        if (delta < 0) global.setTimeout(function () { ghost.style.width = pct + '%'; }, 380);
-        else ghost.style.width = pct + '%';
-      }
+      var n = pintarHp(chip, p, shown.hp[playerId]);
+      global.setTimeout(function () { ghost.style.setProperty('--n', delta < 0 ? n : 0); }, delta < 0 ? 420 : 0);
     });
-    if (text) text.textContent = p.hp + ' / ' + p.maxHp + ' HP';
 
-    var rect = chip.getBoundingClientRect();
+    var fig = figuraEl(playerId);
+    var rect = fig.getBoundingClientRect();
     var cx = rect.left + rect.width / 2;
     if (delta < 0) {
-      FX.floatText(cx, rect.top + 16, String(delta), 'dmg');
-      FX.flashRect(rect, 'dmg');
-      FX.shake(chip, delta <= -12);
+      FX.floatText(cx, rect.top + rect.height * 0.35, menos(num || delta), 'dmg');
+      FX.flash(fig);
+      FX.shake(chip.querySelector('.figura'), delta <= -12);
     } else if (delta > 0) {
-      FX.floatText(cx, rect.top + 16, '+' + delta, 'heal');
-      FX.flashRect(rect, 'heal');
+      if (num !== 0) FX.floatText(cx, rect.top + rect.height * 0.35, '+' + (num || delta), 'heal');
       FX.sparkles(cx, rect.top + rect.height / 2);
     }
-    if (wasAlive && !p.alive) {
-      chip.classList.add('dead', 'fx-dying');
-      FX.floatText(cx, rect.top + rect.height / 2, '💀', 'skull', 150);
-    } else if (!wasAlive && p.alive) {
+    if (wasAlive && !vive) {
+      FX.shake($('friso'), true);
+      global.setTimeout(function () {
+        chip.classList.add('dead');
+        dibujar(fig, 'estela');
+        FX.pulso(chip, 'cae', 460);
+        renderGrietas();
+      }, 260);
+    } else if (!wasAlive && vive) {
       chip.classList.remove('dead');
+      dibujar(fig, p.classId);
     }
   }
 
@@ -1037,11 +1311,11 @@
     shown.coins[p.id] = p.coins;
     var chip = chipEl(p.id);
     if (!chip) return;
-    var coinText = chip.querySelector('.coin-text');
-    if (coinText) coinText.innerHTML = coinHtml(p.coins);
-    var rect = chip.getBoundingClientRect();
+    pintarMonedas(chip, p.coins);
+    medirClase(chip);
+    var r = chip.querySelector('.coin-text').getBoundingClientRect();
     var d = p.coins - before;
-    FX.floatText(rect.left + rect.width / 2, rect.bottom - 12, (d > 0 ? '+' : '') + d + ' 🪙', 'coin');
+    FX.floatText(r.left + r.width / 2, r.top - 4, (d > 0 ? '+' : '−') + Math.abs(d), 'coin');
   }
 
   /* Jugadores cuyo cambio de HP lo "dispara" el evento en el momento del impacto. */
@@ -1051,195 +1325,225 @@
     return [];
   }
 
-  function resolveOrigin(origin, fallbackPlayerId) {
-    return Promise.resolve(origin).then(function (pt) { return pt || chipCenter(fallbackPlayerId); });
-  }
-
-  function playAttack(evt, origin) {
-    var target = S.byId(game, evt.targetId);
-    var fromMerge = !!origin;
-    return resolveOrigin(origin, evt.attackerId).then(function (from) {
-      if (from) FX.comboPop(from.x, from.y - (fromMerge ? 10 : 40), comboLabel(evt.levelName), evt.amount + ' de dano', 'attack');
-      return FX.projectile(from, chipCenter(evt.targetId), 'attack');
+  /* Las cartas suben a la mano del luchador, que canta la jugada y se lanza hacia delante. */
+  function jugada(playerId, snaps, evt, hacia) {
+    return FX.subirCartas(snaps, figuraCenter(playerId)).then(function () {
+      var fig = figuraEl(playerId);
+      if (!fig) return null;
+      /* Si el rival le queda a la espalda, se gira para el lance. */
+      var dir = hacia && hacia.x < FX.centerOf(fig).x ? -1 : 1;
+      fig.style.setProperty('--dir', dir);
+      if (dir !== lado(playerId)) FX.pulso(fig, 'fx-giro', 1000);
+      if (evt.levelName) dice(playerId, '¡' + evt.levelName.replace(/ \(.*\)$/, '') + '!');
+      return FX.wait(260);
     }).then(function () {
-      var to = chipCenter(evt.targetId);
-      if (to) FX.burst(to.x, to.y, 'attack', 14);
-      applyHp(evt.targetId);
-      var big = evt.amount >= 12;
-      FX.shake(document.getElementById('board'), big);
-      if (big || (game.isTutorial && target && !target.isAI)) FX.vignette('dmg');
-      if (evt.reflect > 0) {
-        return FX.wait(140).then(function () {
-          return FX.projectile(to, chipCenter(evt.attackerId), 'reflect', 360);
-        }).then(function () {
-          var a = chipCenter(evt.attackerId);
-          if (a) FX.burst(a.x, a.y, 'reflect', 8);
-          applyHp(evt.attackerId);
-        });
-      }
-      applyHp(evt.attackerId);
-      return null;
-    }).then(function () { return FX.wait(250); });
-  }
-
-  function playHeal(evt, origin) {
-    var fromMerge = !!origin;
-    return resolveOrigin(origin, evt.playerId).then(function (from) {
-      var sub = evt.amount > 0 ? '+' + evt.amount + ' HP' : 'Vida al maximo';
-      if (from) FX.comboPop(from.x, from.y - (fromMerge ? 10 : 40), comboLabel(evt.levelName), sub, 'heal');
-      return FX.projectile(from, chipCenter(evt.playerId), 'heal');
-    }).then(function () {
-      applyHp(evt.playerId);
-      return FX.wait(250);
+      FX.pulso(figuraEl(playerId), 'fx-lance', 300);
+      return FX.wait(90);
     });
   }
 
-  function playMonsterFight(evt, origin) {
+  /* La Daga cobra su precio al empezar; lo que se bebe el Sanguinario llega con el golpe. */
+  function cobraDaga(evt, p) { if (evt.daga) moverHp(p, Math.max(0, shown.hp[p.id] - 4), true); }
+  function bebe(evt, p) { if (evt.vamp) moverHp(p, Math.min(p.maxHp, shown.hp[p.id] + evt.vamp), true); }
+
+  function playAttack(evt, snaps) {
+    var a = evt.attackerId;
+    var t = evt.targetId;
+    var quien = S.byId(game, a);
+    cobraDaga(evt, quien);
+    return jugada(a, snaps, evt, figuraCenter(t)).then(function () {
+      return FX.projectile(figuraCenter(a), figuraCenter(t), 'attack');
+    }).then(function () {
+      var to = figuraCenter(t);
+      if (to) FX.burst(to.x, to.y, 'attack', 12);
+      applyHp(t, evt.amount);
+      bebe(evt, quien);
+      if (evt.amount >= 12) FX.shake($('friso'), false);
+      if (evt.reflect > 0) {
+        return FX.wait(evt.vamp ? 420 : 180).then(function () {
+          return FX.projectile(figuraCenter(t), figuraCenter(a), 'reflect', 300);
+        }).then(function () {
+          var c = figuraCenter(a);
+          if (c) FX.burst(c.x, c.y, 'reflect', 8);
+          applyHp(a, evt.reflect);
+        });
+      }
+      applyHp(a);
+      return null;
+    }).then(function () { return FX.wait(320); });
+  }
+
+  function playHeal(evt, snaps) {
+    var id = evt.playerId;
+    return FX.subirCartas(snaps, figuraCenter(id)).then(function () {
+      if (evt.levelName) dice(id, '¡' + evt.levelName.replace(/ \(.*\)$/, '') + '!');
+      return FX.wait(260);
+    }).then(function () {
+      applyHp(id);
+      return FX.wait(420);
+    });
+  }
+
+  /* La escena puede haber cambiado de tamano al girar el telefono: siempre se pregunta al DOM. */
+  function playMonsterFight(evt, snaps) {
     var m = D.MONSTERS[evt.monsterId];
-    var stage = FX.monsterStage(m.icon, m.name, evt.hp);
-    return FX.wait(300).then(function () {
-      if (!evt.amount && !origin) return null;
-      return resolveOrigin(origin, evt.playerId).then(function (from) {
-        var sc = stage.center();
-        if (evt.levelName) FX.comboPop(sc.x, sc.y - 70, comboLabel(evt.levelName), evt.amount + ' de dano', 'attack');
-        return FX.projectile(from, sc, 'attack', 480);
+    var id = evt.playerId;
+    var estaba = escena.spec && escena.spec.clave === 'm:' + evt.monsterId + ':' + id;
+    var quien = S.byId(game, id);
+    ponerEscena(especMonstruo(evt.monsterId, id, evt.hp, estaba ? escena.spec.maxHp : evt.hp));
+    return FX.wait(estaba ? 60 : 500).then(function () {
+      if (!evt.amount) return null;
+      cobraDaga(evt, quien);
+      return jugada(id, snaps, evt, actorCenter()).then(function () {
+        return FX.projectile(figuraCenter(id), actorCenter(), 'attack');
       }).then(function () {
-        var c = stage.center();
-        stage.hit();
+        var c = actorCenter();
+        if (!c) return null;
         FX.burst(c.x, c.y, 'attack', 12);
+        FX.flash(document.querySelector('#escena .cuerpo'));
+        FX.shake(document.querySelector('#escena .cuerpo'), true);
+        FX.floatText(c.x, c.y - 10 * PX.unidades().px, menos(evt.amount), 'dmg');
+        escena.spec.hp = Math.max(0, evt.hp - evt.amount);
+        rotular(barraMonstruo(escena.spec));
+        bebe(evt, quien);
+        return FX.wait(620);
       });
     }).then(function () {
-      return FX.wait(250);
-    }).then(function () {
       if (evt.win) {
-        stage.defeat();
-        FX.banner('✨ <strong>' + escapeHtml(m.name) + '</strong> derrotado: ¡la Tienda se abre para todos!', 'gold');
-      } else {
-        stage.resist(evt.amount || undefined, evt.hpLeft);
+        var c = actorCenter();
+        if (c) FX.burst(c.x, c.y, 'attack', 18);
+        if (actorEl()) actorEl().classList.add('vencido');
+        FX.banner('<span><strong>' + escapeHtml(m.name) + '</strong> ha caído. La Tienda se abre para todos.</span>', 'info');
+        return FX.wait(1100).then(quitarEscena);
       }
-      return FX.wait(700);
-    }).then(function () {
-      applyHp(evt.playerId);
+      return zarpazo(id, D.monsterPenalty(evt.monsterId, game.durationId)).then(function () { return seVa('sale'); });
+    });
+  }
+
+  /* El visitante deja la escena: el monstruo por donde vino, el gusano bajo tierra. */
+  function seVa(clase) {
+    if (!actorEl() || FX.reduced()) { quitarEscena(); return null; }
+    actorEl().classList.remove('entra', 'brota');
+    actorEl().classList.add(clase);
+    return FX.wait(380).then(quitarEscena);
+  }
+
+  /* El monstruo se abalanza sobre el luchador. */
+  function zarpazo(id, num) {
+    if (actorEl()) {
+      actorEl().classList.remove('entra', 'brota');
+      actorEl().style.setProperty('--dir', -lado(id));
+    }
+    FX.pulso(actorEl(), 'embiste', 420);
+    return FX.wait(200).then(function () {
+      var to = figuraCenter(id);
+      if (to) FX.burst(to.x, to.y, 'attack', 12);
+      applyHp(id, num);
       return FX.wait(450);
-    }).then(function () { stage.remove(); });
+    });
   }
 
   function playMonsterFlee(evt) {
-    var m = D.MONSTERS[evt.monsterId];
-    var stage = FX.monsterStage(m.icon, m.name);
-    return FX.wait(300).then(function () {
-      stage.flee();
-      return FX.wait(450);
-    }).then(function () {
-      applyHp(evt.playerId);
-      return FX.wait(500);
-    }).then(function () { stage.remove(); });
+    var id = evt.playerId;
+    if (!escena.spec || escena.spec.clave !== 'm:' + evt.monsterId + ':' + id) ponerEscena(especMonstruo(evt.monsterId, id));
+    if (figuraEl(id)) figuraEl(id).style.setProperty('--dir', lado(id));
+    FX.pulso(figuraEl(id), 'huye', 900);
+    dice(id, '¡Huye!', 900);
+    return FX.wait(320).then(function () {
+      return zarpazo(id, D.monsterPenalty(evt.monsterId, game.durationId));
+    }).then(function () { return seVa('sale'); });
   }
 
   /* --- Gusano Suplicante --- */
 
-  /* La ventana del encuentro ya lo presenta: aqui solo tiembla el tablero al salir de la tierra. */
   function playWandererAppear() {
-    FX.shake(document.getElementById('board'), true);
-    return FX.wait(300);
+    FX.shake($('friso'), true);
+    return FX.wait(260);
   }
 
-  function playWandererFed(evt, origin) {
-    var w = D.WANDERERS.gusano;
-    var stage = FX.monsterStage(FX.wormSvg('beg'), w.name);
-    return FX.wait(350).then(function () {
-      return resolveOrigin(origin, evt.playerId);
-    }).then(function (from) {
-      return FX.projectile(from, stage.center(), 'heal', 480);
-    }).then(function () {
-      var c = stage.center();
-      stage.mood('happy');
-      stage.label('¡Ñam! ¡Gracias!', 'gold');
-      FX.sparkles(c.x, c.y);
-      return FX.wait(650);
+  function playWandererFed(evt, snaps) {
+    var id = evt.playerId;
+    ponerEscena(especGusano(id, 'pide'));
+    return FX.subirCartas(snaps, actorCenter()).then(function () {
+      dibujarActor('gusano_feliz');
+      rotular('<p>¡Ñam! ¡Gracias!</p>', '<p>¡Gracias!</p>');
+      return FX.wait(550);
     }).then(function () {
       if (!evt.healed && !evt.bonus) return null;
-      return FX.projectile(stage.center(), chipCenter(evt.playerId), 'heal', 460).then(function () {
-        applyHp(evt.playerId);
-        if (evt.bonus > 0) {
-          var to = chipCenter(evt.playerId);
-          if (to) FX.floatText(to.x, to.y + 26, '+' + evt.bonus + ' HP max', 'gold', 280);
-        }
+      return FX.projectile(actorCenter(), figuraCenter(id), 'heal', 420).then(function () {
+        applyHp(id, evt.healed);
+        var to = figuraCenter(id);
+        if (evt.bonus > 0 && to) FX.floatText(to.x, to.y + 14 * PX.unidades().px, '+' + evt.bonus + ' máx.', 'heal', evt.healed ? 420 : 0);
       });
-    }).then(function () {
-      return FX.wait(650);
-    }).then(function () { stage.remove(); });
+    }).then(function () { return FX.wait(800); }).then(function () { return seVa('hunde'); });
   }
 
   function playWandererAngry(evt) {
-    var w = D.WANDERERS.gusano;
-    var p = S.byId(game, evt.playerId);
-    var stage = FX.monsterStage(FX.wormSvg('angry'), w.name);
-    stage.label('¡GRRR!', 'dmg');
-    return FX.wait(500).then(function () {
+    var id = evt.playerId;
+    var p = S.byId(game, id);
+    ponerEscena(especGusano(id, 'furia'));
+    rotular('<p>¡Grrr!</p>');
+    return FX.wait(450).then(function () {
       if (evt.coinsTaken > 0) {
-        return FX.coins(chipCenter(evt.playerId), stage.center(), Math.ceil(evt.coinsTaken / 2)).then(function () {
+        return FX.coins(figuraCenter(id), actorCenter(), Math.ceil(evt.coinsTaken / 2)).then(function () {
           applyCoins(p);
-          stage.label('Se lleva ' + evt.coinsTaken + ' 🪙', 'dmg');
+          rotular('<p>Se lleva ' + evt.coinsTaken + '</p>' + SPR.svg('moneda'));
         });
       }
-      stage.lunge();
-      return FX.wait(220).then(function () {
-        var to = chipCenter(evt.playerId);
-        if (to) FX.burst(to.x, to.y, 'attack', 12);
-        applyHp(evt.playerId);
-        stage.label('¡Te muerde!', 'dmg');
-        if (game.isTutorial && p && !p.isAI) FX.vignette('dmg');
-      });
-    }).then(function () {
-      return FX.wait(900);
-    }).then(function () { stage.remove(); });
+      return zarpazo(id);
+    }).then(function () { return FX.wait(500); }).then(function () { return seVa('hunde'); });
   }
 
-  /* Version instantanea: si las jugadas llegan mas rapido de lo que duran las animaciones,
-     se aplican los resultados sin orbes ni esperas para que la pantalla no se quede atras. */
-  function playEventFast(evt) {
-    claimsOf(evt).forEach(function (pid) { if (hpScheduled[pid]) applyHp(pid); });
-    if (evt.type === 'wanderer_angry' && coinScheduled[evt.playerId]) applyCoins(S.byId(game, evt.playerId));
-    if (evt.type === 'death') {
-      var dead = S.byId(game, evt.playerId);
-      FX.banner('💀 <strong>' + escapeHtml(dead.name) + '</strong> ha sido eliminado', 'dmg');
-    } else if (evt.type === 'event_card') {
-      showEventBanner(evt);
-    }
-    return Promise.resolve();
+  /* Primero la vida a cero (si el golpe no la llevo ya) y despues la vuelta. */
+  function playRevive(p) {
+    var falta = shown.hp[p.id] > 0;
+    if (falta) applyHp(p.id);
+    return FX.wait(falta ? 700 : 350).then(function () {
+      var c = figuraCenter(p.id);
+      if (c) FX.burst(c.x, c.y, 'attack', 16);
+      FX.banner(SPR.svg('capa') + '<span><strong>Capa del Fénix</strong><small>' + escapeHtml(p.name) + ' vuelve con 12 HP.</small></span>', 'suceso');
+      revivira[p.id] = false;
+      applyHp(p.id);
+      return FX.wait(500);
+    });
+  }
+
+  function caeBanner(p) {
+    FX.banner('<span><strong>' + escapeHtml(p.name) + '</strong> ha caído.</span>', 'info');
   }
 
   function showEventBanner(evt) {
     var e = D.EVENTS[evt.eventId];
-    FX.banner(
-      '<span class="fx-banner-icon">' + PX.sprite(e.icon, 'sm') + '</span>' +
-      '<span><strong>Suceso: ' + escapeHtml(e.name) + '</strong><small>' + escapeHtml(e.desc) + '</small></span>',
-      'event', 3800
-    );
+    FX.banner(SPR.svg(evt.eventId) + '<span><strong>' + escapeHtml(e.name) + '</strong><small>' + escapeHtml(e.desc) + '</small></span>', 'suceso', 4200);
   }
 
-  function playEvent(evt, origin) {
+  /* Version instantanea: si las jugadas llegan mas rapido de lo que duran las animaciones,
+     se aplican los resultados sin vuelos ni esperas para que la pantalla no se quede atras. */
+  function playEventFast(evt) {
+    if (evt.type === 'revive') revivira[evt.playerId] = false;
+    claimsOf(evt).forEach(function (pid) { if (hpScheduled[pid]) applyHp(pid); });
+    if (evt.type === 'wanderer_angry' && coinScheduled[evt.playerId]) applyCoins(S.byId(game, evt.playerId));
+    if (evt.type === 'death') caeBanner(S.byId(game, evt.playerId));
+    else if (evt.type === 'event_card') showEventBanner(evt);
+    return Promise.resolve();
+  }
+
+  function playEvent(evt, snaps) {
     if (fxPending > 2) return playEventFast(evt);
     var p = evt.playerId ? S.byId(game, evt.playerId) : null;
     switch (evt.type) {
-      case 'attack': return playAttack(evt, origin);
-      case 'heal': return playHeal(evt, origin);
-      case 'monster_fight': return playMonsterFight(evt, origin);
+      case 'attack': return playAttack(evt, snaps);
+      case 'heal': return playHeal(evt, snaps);
+      case 'monster_fight': return playMonsterFight(evt, snaps);
       case 'monster_flee': return playMonsterFlee(evt);
       case 'wanderer_appear': return playWandererAppear(evt);
-      case 'wanderer_fed': return playWandererFed(evt, origin);
+      case 'wanderer_fed': return playWandererFed(evt, snaps);
       case 'wanderer_angry': return playWandererAngry(evt);
       case 'death':
         if (hpScheduled[evt.playerId]) applyHp(evt.playerId);
-        FX.banner('💀 <strong>' + escapeHtml(p.name) + '</strong> ha sido eliminado', 'dmg');
-        return FX.wait(500);
-      case 'revive': {
-        var c = chipCenter(evt.playerId);
-        if (c) FX.burst(c.x, c.y, 'fire', 16);
-        FX.banner('🔥 Capa del Fenix: <strong>' + escapeHtml(p.name) + '</strong> revive con 12 HP', 'gold');
-        return FX.wait(400);
-      }
+        caeBanner(p);
+        return FX.wait(700);
+      case 'revive': return playRevive(p);
       case 'event_card':
         showEventBanner(evt);
         return FX.wait(200);
@@ -1250,9 +1554,13 @@
 
   function fxDone() {
     fxPending = Math.max(0, fxPending - 1);
-    if (fxPending === 0 && overlayDeferred) {
-      overlayDeferred = false;
+    if (fxPending > 0) return;
+    if (renderDeferred) {
+      renderDeferred = false;
       renderAll();
+    } else {
+      renderEscena();
+      renderLog();
     }
   }
 
@@ -1266,12 +1574,13 @@
 
     queue.forEach(function (evt) {
       claimsOf(evt).forEach(function (pid) { hpScheduled[pid] = true; });
+      if (evt.type === 'revive') revivira[evt.playerId] = true;
       if (evt.type === 'wanderer_angry' && evt.coinsTaken > 0) coinScheduled[evt.playerId] = true;
     });
 
     game.players.forEach(function (p) {
       if (!(p.id in shown.hp)) return;
-      if (!hpScheduled[p.id] && (shown.hp[p.id] !== p.hp || shown.alive[p.id] !== p.alive)) applyHp(p.id);
+      if (!hpScheduled[p.id] && (shown.hp[p.id] !== p.hp || shown.max[p.id] !== p.maxHp || shown.alive[p.id] !== p.alive)) applyHp(p.id);
       if (!coinScheduled[p.id]) applyCoins(p);
     });
 
@@ -1286,6 +1595,7 @@
         .then(function () { return playEvent(evt, evtOrigin); })
         .catch(function () { return null; })
         .then(function () {
+          if (evt.type === 'revive') revivira[evt.playerId] = false;
           claimsOf(evt).forEach(function (pid) { if (hpScheduled[pid]) applyHp(pid); });
           if (evt.type === 'wanderer_angry' && coinScheduled[evt.playerId]) applyCoins(S.byId(game, evt.playerId));
           fxDone();
@@ -1296,17 +1606,35 @@
   /* ---------------- Entrada principal ---------------- */
 
   function renderAll() {
-    renderPlayersBar();
-    renderLog();
-    renderActionPanel();
+    renderFriso();
     processFx();
-    renderOverlay();
+    renderMesa();
+    renderEscena();
+    renderLog(); /* al final: su alto depende de lo que haya quedado al lado */
     if (game.isTutorial) global.VA_AI.tick(game, renderAll);
   }
 
+  /* Al girar el telefono o cambiar el tamano de la ventana, recolocar sin tocar la partida. */
+  PX.alCambiar(function () {
+    if (!game || $('game-screen').hidden) return;
+    barra.clave = '';
+    renderFriso();
+    renderMesa();
+    reponerEscena();
+    renderLog();
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' || !game || !ui.apunta) return;
+    if ($('tutorial-root').firstChild || $('compendium-root').firstChild) return;
+    ui.apunta = false;
+    renderAll();
+    var atacar = document.querySelector('[data-foco="atacar"]');
+    if (atacar) atacar.focus({ preventScroll: true });
+  });
+
   global.VA_UI = {
     setGame: setGame,
-    renderAll: renderAll,
-    resetActionUi: resetActionUi
+    renderAll: renderAll
   };
 })(window);

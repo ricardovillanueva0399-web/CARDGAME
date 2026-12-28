@@ -38,7 +38,7 @@
     });
 
     if (effective.length === 0) {
-      return { valid: false, reason: 'Ninguna carta seleccionada sirve para ' + (declaredType === 'attack' ? 'Ataque' : 'Curacion') + '.' };
+      return { valid: false, reason: 'Ninguna de esas cartas sirve para ' + (declaredType === 'attack' ? 'atacar' : 'curarte') + '.' };
     }
 
     var counts = {};

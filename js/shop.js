@@ -12,7 +12,7 @@
     var ordered = alive.slice(startIdx).concat(alive.slice(0, startIdx));
     var savedDrawContext = game.drawContext || { playerId: triggeringPlayerId, target: D.HAND_SIZE, onComplete: 'action' };
     game.pending = { type: 'shop', queue: ordered, index: 0, savedDrawContext: savedDrawContext };
-    s.logMsg(game, 'La Tienda de la Arena se abre para todos los jugadores.');
+    s.logMsg(game, 'La Tienda de la Arena se abre para todos.');
   }
 
   function currentShopper(game) {
@@ -25,11 +25,11 @@
     if (currentShopper(game) !== playerId) return { ok: false, error: 'No es tu turno en la Tienda.' };
     var player = s.byId(game, playerId);
     var item = D.LOOT[lootId];
-    if (!item || item.price === null) return { ok: false, error: 'Ese objeto no esta a la venta.' };
-    if (player.coins < item.price) return { ok: false, error: 'No tienes suficientes Monedas.' };
+    if (!item || item.price === null) return { ok: false, error: 'Ese objeto no está a la venta.' };
+    if (player.coins < item.price) return { ok: false, error: 'No te alcanzan las monedas.' };
     player.coins -= item.price;
     player.lootBag.push(lootId);
-    s.logMsg(game, player.name + ' compra ' + item.name + ' por ' + item.price + ' Monedas.');
+    s.logMsg(game, player.name + ' compra ' + item.name + ' por ' + D.monedas(item.price) + '.');
     return { ok: true };
   }
 
@@ -38,16 +38,16 @@
     if (currentShopper(game) !== playerId) return { ok: false, error: 'No es tu turno en la Tienda.' };
     var player = s.byId(game, playerId);
     var item = D.ARTIFACTS[artifactId];
-    if (!item) return { ok: false, error: 'Artefacto invalido.' };
-    if (player.coins < item.price) return { ok: false, error: 'No tienes suficientes Monedas.' };
-    if (player.artifacts.length >= D.MAX_ARTIFACTS) return { ok: false, error: 'Ya tienes 3 artefactos equipados.' };
+    if (!item) return { ok: false, error: 'Ese artefacto no existe.' };
+    if (player.coins < item.price) return { ok: false, error: 'No te alcanzan las monedas.' };
+    if (player.artifacts.length >= D.MAX_ARTIFACTS) return { ok: false, error: 'Ya llevas 3 artefactos.' };
     if (player.artifacts.indexOf(artifactId) !== -1) return { ok: false, error: 'Ya tienes ese artefacto.' };
     if (item.incompatibleClass && item.incompatibleClass === player.classId) {
-      return { ok: false, error: player.classId + ' no puede equipar ' + item.name + '.' };
+      return { ok: false, error: 'Tu clase no puede llevar ' + item.name + '.' };
     }
     player.coins -= item.price;
     player.artifacts.push(artifactId);
-    s.logMsg(game, player.name + ' compra el artefacto ' + item.name + ' por ' + item.price + ' Monedas.');
+    s.logMsg(game, player.name + ' compra ' + item.name + ' por ' + D.monedas(item.price) + '.');
     return { ok: true };
   }
 
@@ -59,7 +59,7 @@
     if (idx === -1) return { ok: false, error: 'No tienes una Bolsa de Oro.' };
     player.lootBag.splice(idx, 1);
     player.coins += 20;
-    s.logMsg(game, player.name + ' canjea la Bolsa de Oro por 20 Monedas.');
+    s.logMsg(game, player.name + ' cambia la Bolsa de Oro por 20 monedas.');
     return { ok: true };
   }
 

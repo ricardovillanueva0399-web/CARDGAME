@@ -1,150 +1,214 @@
-/* Bootstrap: pantalla de configuracion y arranque de partida. */
+/* Bootstrap: pantalla de preparacion y arranque de partida. */
 (function (global) {
   'use strict';
 
   var D = global.VA_DATA;
+  var SPR = global.VA_SPRITES;
+  var MIN = 2;
+  var MAX = 6;
+
   var currentGame = null;
+  var duracion = D.DEFAULT_DURATION;
+  /* Lo elegido para cada puesto. Se conserva al quitar y volver a anadir jugadores. */
+  var puestos = Object.keys(D.CLASSES).map(function (id) { return { nombre: '', clase: id }; });
+  var cuantos = MIN;
+  var elegido = 0;
 
-  function selectedDuration() {
-    var sel = document.getElementById('duration-select');
-    return sel && sel.value ? sel.value : D.DEFAULT_DURATION;
-  }
+  function $(id) { return document.getElementById(id); }
 
-  function buildClassSelect() {
-    var opts = Object.keys(D.CLASSES).map(function (id) {
-      return '<option value="' + id + '">' + D.CLASSES[id].icon + ' ' + D.CLASSES[id].name + '</option>';
-    }).join('');
-    return '<select class="class-select">' + opts + '</select>';
-  }
-
-  function renderPlayerForms(count) {
-    var wrap = document.getElementById('player-forms');
-    wrap.innerHTML = '';
-    for (var i = 0; i < count; i += 1) {
-      var row = document.createElement('div');
-      row.className = 'player-form-row';
-      row.innerHTML =
-        '<span class="class-portrait"></span>' +
-        '<strong>P' + (i + 1) + '</strong>' +
-        '<input type="text" class="name-input" placeholder="Nombre del jugador ' + (i + 1) + '">' +
-        buildClassSelect() +
-        '<div class="class-desc"></div>';
-      var select = row.querySelector('.class-select');
-      var desc = row.querySelector('.class-desc');
-      var portrait = row.querySelector('.class-portrait');
-      var updateDesc = function (sel, d, pic) {
-        return function () {
-          var cls = D.CLASSES[sel.value];
-          d.textContent = cls.icon + ' ' + cls.summary + ' (' + D.classMaxHp(sel.value, selectedDuration()) + ' HP) - ' + cls.drawback;
-          pic.innerHTML = global.VA_PIXEL.sprite(cls.icon, 'md');
-        };
-      }(select, desc, portrait);
-      select.addEventListener('change', updateDesc);
-      row.updateDesc = updateDesc;
-      updateDesc();
-      wrap.appendChild(row);
-    }
-  }
-
-  /* Cambia los emoji del titulo por sprites pixel. */
-  function pixelateTitle() {
-    Array.prototype.forEach.call(document.querySelectorAll('.title-flourish'), function (n) {
-      n.innerHTML = global.VA_PIXEL.sprite(n.textContent.trim(), 'md');
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
 
-  /* Interferencia de "cambio de canal" en la tele al pasar de una pantalla a otra. */
-  function crtSwitch() {
-    var crt = document.getElementById('crt');
-    if (!crt) return;
-    crt.classList.remove('crt-switching');
-    void crt.offsetWidth;
-    crt.classList.add('crt-switching');
-    global.setTimeout(function () { crt.classList.remove('crt-switching'); }, 700);
+  /* ---------------- Luchadores ---------------- */
+
+  function opcionesDeClase(actual) {
+    return Object.keys(D.CLASSES).map(function (id) {
+      return '<option value="' + id + '"' + (id === actual ? ' selected' : '') + '>' + D.CLASSES[id].name + '</option>';
+    }).join('');
+  }
+
+  function renderPlayerForms() {
+    var wrap = $('player-forms');
+    wrap.innerHTML = '';
+    $('setup-friso').setAttribute('data-n', String(cuantos));
+    for (var i = 0; i < cuantos; i += 1) wrap.appendChild(crearFicha(i));
+    if (cuantos === 2) {
+      /* Dos rivales y un tablero entre ellos. */
+      var tablero = document.createElement('div');
+      tablero.className = 'prep-tablero';
+      tablero.innerHTML = SPR.svg('tablero');
+      wrap.insertBefore(tablero, wrap.lastChild);
+    }
+    colocar();
+    $('player-count').textContent = String(cuantos);
+    $('menos-jugadores').disabled = cuantos <= MIN;
+    $('mas-jugadores').disabled = cuantos >= MAX;
+    if (elegido >= cuantos) elegido = cuantos - 1;
+    renderFichaDeClase();
+  }
+
+  function colocar() {
+    var r = global.VA_PIXEL.reparto(cuantos);
+    var wrap = $('player-forms');
+    wrap.style.setProperty('--cols', r.cols);
+    wrap.setAttribute('data-cols', r.cols);
+    Array.prototype.forEach.call(wrap.querySelectorAll('.luchador'), function (n, i) {
+      n.classList.toggle('mira-izq', r.miraIzq(i));
+    });
+  }
+
+  function crearFicha(i) {
+    var p = puestos[i];
+    var n = document.createElement('div');
+    n.className = 'luchador player-form-row';
+    n.innerHTML =
+      '<div class="figura"><button type="button" class="cuerpo" tabindex="-1" aria-hidden="true"></button></div>' +
+      '<div class="placa">' +
+        '<input type="text" class="name-input" maxlength="16" autocomplete="off" spellcheck="false" ' +
+          'placeholder="Jugador ' + (i + 1) + '" aria-label="Nombre del jugador ' + (i + 1) + '" value="' + esc(p.nombre) + '">' +
+        '<div class="class-linea">' +
+          '<button type="button" class="flecha" data-paso="-1" aria-label="Clase anterior">←</button>' +
+          '<select class="class-select" aria-label="Clase del jugador ' + (i + 1) + '">' + opcionesDeClase(p.clase) + '</select>' +
+          '<button type="button" class="flecha" data-paso="1" aria-label="Clase siguiente">→</button>' +
+        '</div>' +
+      '</div>';
+
+    var cuerpo = n.querySelector('.cuerpo');
+    var select = n.querySelector('.class-select');
+    var nombre = n.querySelector('.name-input');
+
+    function pintar(cambio) {
+      cuerpo.innerHTML = SPR.svg(p.clase);
+      select.value = p.clase;
+      if (cambio) {
+        cuerpo.classList.remove('entra');
+        void cuerpo.offsetWidth;
+        cuerpo.classList.add('entra');
+      }
+    }
+    function elegir() {
+      elegido = i;
+      renderFichaDeClase();
+    }
+    function cambiarClase(id) {
+      p.clase = id;
+      pintar(true);
+      elegir();
+    }
+    function pasar(paso) {
+      var ids = Object.keys(D.CLASSES);
+      cambiarClase(ids[(ids.indexOf(p.clase) + paso + ids.length) % ids.length]);
+    }
+
+    nombre.addEventListener('input', function () { p.nombre = nombre.value; if (elegido === i) renderFichaDeClase(); });
+    n.addEventListener('focusin', elegir);
+    cuerpo.addEventListener('click', function () { pasar(1); });
+    select.addEventListener('change', function () { cambiarClase(select.value); });
+    Array.prototype.forEach.call(n.querySelectorAll('.flecha'), function (b) {
+      b.addEventListener('click', function () { pasar(parseInt(b.getAttribute('data-paso'), 10)); });
+    });
+    pintar(false);
+    return n;
+  }
+
+  /* Que hace la clase del luchador que se esta tocando. */
+  function renderFichaDeClase() {
+    var p = puestos[elegido];
+    var c = D.CLASSES[p.clase];
+    Array.prototype.forEach.call(document.querySelectorAll('#player-forms .luchador'), function (n, i) {
+      n.classList.toggle('elegido', i === elegido);
+    });
+    $('class-ficha').innerHTML =
+      '<h2>' + esc(c.name) + '</h2>' +
+      '<p class="ficha-de"><span>' + esc(p.nombre.trim() || 'Jugador ' + (elegido + 1)) + ' · </span>' + D.classMaxHp(p.clase, duracion) + ' HP</p>' +
+      '<p>' + esc(c.summary) + '</p>' +
+      '<p class="nota">En contra: ' + esc(c.drawback.charAt(0).toLowerCase() + c.drawback.slice(1)) + '</p>';
+  }
+
+  /* ---------------- Ajustes ---------------- */
+
+  function renderDuraciones() {
+    var wrap = $('duration-select');
+    wrap.innerHTML = Object.keys(D.DURATIONS).map(function (id) {
+      return '<label class="tramo"><input type="radio" name="duracion" value="' + id + '"' + (id === duracion ? ' checked' : '') + '>' +
+        '<span>' + esc(D.DURATIONS[id].name) + '</span></label>';
+    }).join('');
+    wrap.addEventListener('change', function (ev) {
+      duracion = ev.target.value;
+      actualizarDuracion();
+    });
+  }
+
+  function actualizarDuracion() {
+    $('duration-desc').textContent = D.durationOf(duracion).desc;
+    renderFichaDeClase();
   }
 
   function initSetupScreen() {
-    pixelateTitle();
     var version = document.querySelector('meta[name="va-version"]');
-    var versionEl = document.getElementById('app-version');
-    if (version && versionEl) versionEl.textContent = 'Version ' + version.content;
-    var countSelect = document.getElementById('player-count');
-    countSelect.innerHTML = '';
-    for (var n = 2; n <= 6; n += 1) {
-      var o = document.createElement('option');
-      o.value = String(n);
-      o.textContent = n + ' jugadores';
-      countSelect.appendChild(o);
-    }
-    countSelect.addEventListener('change', function () {
-      renderPlayerForms(parseInt(countSelect.value, 10));
-    });
-    var durationSelect = document.getElementById('duration-select');
-    durationSelect.innerHTML = Object.keys(D.DURATIONS).map(function (id) {
-      return '<option value="' + id + '">' + D.DURATIONS[id].name + '</option>';
-    }).join('');
-    durationSelect.value = D.DEFAULT_DURATION;
-    var updateDuration = function () {
-      document.getElementById('duration-desc').textContent = D.durationOf(durationSelect.value).desc;
-      Array.prototype.forEach.call(document.querySelectorAll('.player-form-row'), function (row) {
-        if (row.updateDesc) row.updateDesc();
-      });
-    };
-    durationSelect.addEventListener('change', updateDuration);
+    if (version) $('app-version').textContent = 'v. ' + version.content;
 
-    renderPlayerForms(2);
-    updateDuration();
+    renderDuraciones();
+    renderPlayerForms();
+    actualizarDuracion();
+    global.VA_PIXEL.alCambiar(colocar);
 
-    document.getElementById('start-game-btn').addEventListener('click', function () {
-      var rows = document.querySelectorAll('.player-form-row');
-      var defs = Array.prototype.map.call(rows, function (row, idx) {
-        var name = row.querySelector('.name-input').value.trim() || ('Jugador ' + (idx + 1));
-        var classId = row.querySelector('.class-select').value;
-        return { name: name, classId: classId };
-      });
-      startGame(defs);
+    $('menos-jugadores').addEventListener('click', function () { cambiarCuantos(-1); });
+    $('mas-jugadores').addEventListener('click', function () { cambiarCuantos(1); });
+    $('start-game-btn').addEventListener('click', function () {
+      startGame(puestos.slice(0, cuantos).map(function (p, i) {
+        return { name: p.nombre.trim() || ('Jugador ' + (i + 1)), classId: p.clase };
+      }));
     });
-
-    document.getElementById('how-to-play-btn').addEventListener('click', function () {
-      global.VA_TUTORIAL.open(selectedDuration());
+    $('start-tutorial-btn').addEventListener('click', startTutorial);
+    $('how-to-play-btn').addEventListener('click', function () { global.VA_TUTORIAL.open(duracion); });
+    $('compendium-btn').addEventListener('click', function () { global.VA_COMPENDIUM.open(duracion); });
+    /* Durante la partida, las dos ayudas se abren por lo que se esta decidiendo. */
+    $('how-to-play-btn-game').addEventListener('click', function () {
+      global.VA_TUTORIAL.open(currentGame.durationId, vistaActual());
     });
-    document.getElementById('how-to-play-btn-game').addEventListener('click', function () {
-      global.VA_TUTORIAL.open(currentGame ? currentGame.durationId : selectedDuration());
+    $('compendium-btn-game').addEventListener('click', function () {
+      global.VA_COMPENDIUM.open(currentGame.durationId, {
+        monster: 'monstruos', azazel_choice: 'monstruos', wanderer: 'gusano', shop: 'botin', mercado_negro: 'sucesos'
+      }[vistaActual()]);
     });
-    document.getElementById('compendium-btn').addEventListener('click', function () {
-      global.VA_COMPENDIUM.open(selectedDuration());
-    });
-    document.getElementById('compendium-btn-game').addEventListener('click', function () {
-      global.VA_COMPENDIUM.open(currentGame ? currentGame.durationId : selectedDuration());
-    });
-    document.getElementById('start-tutorial-btn').addEventListener('click', startTutorial);
   }
+
+  function vistaActual() { return $('board').getAttribute('data-vista'); }
+
+  function cambiarCuantos(d) {
+    cuantos = Math.max(MIN, Math.min(MAX, cuantos + d));
+    if (d > 0) elegido = cuantos - 1;
+    renderPlayerForms();
+  }
+
+  /* ---------------- Arranque ---------------- */
 
   function startGame(defs, opts) {
     opts = opts || {};
-    var game = global.VA_STATE.createGame(defs, { duration: selectedDuration() });
+    var game = global.VA_STATE.createGame(defs, { duration: duracion });
     game.isTutorial = !!opts.tutorial;
     currentGame = game;
     global.VA_UI.setGame(game);
-    crtSwitch();
-    document.getElementById('setup-screen').hidden = true;
-    document.getElementById('game-screen').hidden = false;
+    $('setup-screen').hidden = true;
+    $('game-screen').hidden = false;
     document.body.classList.add('in-game');
+    global.scrollTo(0, 0);
     global.VA_STATE.requestPassDevice(game);
     global.VA_UI.renderAll();
   }
 
+  /* El humano usa el nombre y la clase del primer puesto; la IA, una clase al azar. Se llama Talos,
+     como el automata de bronce que guardaba Creta. */
   function startTutorial() {
-    var firstRow = document.querySelector('.player-form-row');
-    var humanName = (firstRow.querySelector('.name-input').value.trim()) || 'Tu';
-    var humanClass = firstRow.querySelector('.class-select').value;
-    var classIds = Object.keys(D.CLASSES);
-    var aiClass = classIds[Math.floor(Math.random() * classIds.length)];
-    var defs = [
-      { name: humanName, classId: humanClass },
-      { name: 'IA', classId: aiClass, isAI: true }
-    ];
-    startGame(defs, { tutorial: true });
+    var ids = Object.keys(D.CLASSES);
+    startGame([
+      { name: puestos[0].nombre.trim() || 'Jugador 1', classId: puestos[0].clase },
+      { name: 'Talos', classId: ids[Math.floor(Math.random() * ids.length)], isAI: true }
+    ], { tutorial: true });
   }
 
   /* App agregada a la pantalla de inicio del iPhone (Safari la marca con navigator.standalone):

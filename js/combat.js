@@ -38,21 +38,21 @@
     opts = opts || {};
     var log = [];
     var value = handResult.baseValue;
-    log.push(handResult.levelName + ' (' + value + ' de base).');
+    log.push(attacker.name + ' ataca a ' + defender.name + ' con ' + handResult.levelName + ' (' + value + ').');
 
     value = classModifierAttack(attacker, value);
-    if (attacker.classId === 'gladiador') log.push('Gladiador: +3 -> ' + value + '.');
-    if (attacker.classId === 'taumaturgo') log.push('Taumaturgo: -4 -> ' + value + '.');
+    if (attacker.classId === 'gladiador') log.push('Gladiador +3: ' + value + '.');
+    if (attacker.classId === 'taumaturgo') log.push('Taumaturgo −4: ' + value + '.');
 
     if (opts.useDaga) {
       value += 15;
-      log.push('Daga de Sacrificio: +15 -> ' + value + '. (' + attacker.name + ' pierde 4 HP)');
+      log.push('Daga de Sacrificio +15: ' + value + '. ' + attacker.name + ' pierde 4 HP.');
       attacker.hp = Math.max(0, attacker.hp - 4);
     }
 
     if (defender.artifacts.indexOf('nucleo') !== -1) {
       value = Math.max(1, value - 3);
-      log.push('Nucleo de Acero del defensor: -3 -> ' + value + '.');
+      log.push('Núcleo de Acero −3: ' + value + '.');
     }
 
     value = Math.max(1, value);
@@ -61,28 +61,28 @@
     if (defender.classId === 'espejo') {
       var r1 = Math.min(8, Math.floor(value * 0.25));
       reflectTotal += r1;
-      log.push('Pasiva Espejo: refleja ' + r1 + ' de vuelta al atacante.');
+      log.push(defender.name + ' refleja ' + r1 + '.');
     }
     if (defender.espejoRotoActive) {
       var r2 = Math.floor(value * 0.5);
       reflectTotal += r2;
       defender.espejoRotoActive = false;
-      log.push('Espejo Roto: refleja ' + r2 + ' de vuelta al atacante (se consume).');
+      log.push('Espejo Roto refleja ' + r2 + ' y se deshace.');
     }
 
     var vampHeal = vampirismHeal(attacker, value);
     if (vampHeal > 0) {
       attacker.vampHealedThisTurn = (attacker.vampHealedThisTurn || 0) + vampHeal;
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + vampHeal);
-      log.push('Vampirismo (Sanguinario): ' + attacker.name + ' recupera ' + vampHeal + ' HP.');
+      log.push(attacker.name + ' bebe ' + vampHeal + ' HP.');
     }
 
     defender.hp = Math.max(0, defender.hp - value);
-    log.push(defender.name + ' recibe ' + value + ' de dano (HP: ' + defender.hp + '/' + defender.maxHp + ').');
+    log.push(defender.name + ' recibe ' + value + ' de daño: queda en ' + defender.hp + ' HP.');
 
     if (reflectTotal > 0) {
       attacker.hp = Math.max(0, attacker.hp - reflectTotal);
-      log.push(attacker.name + ' recibe ' + reflectTotal + ' de dano reflejado (HP: ' + attacker.hp + '/' + attacker.maxHp + ').');
+      log.push(attacker.name + ' recibe ' + reflectTotal + ' de daño reflejado: queda en ' + attacker.hp + ' HP.');
     }
 
     return { damage: value, reflect: reflectTotal, vampHeal: vampHeal, log: log };
@@ -93,12 +93,12 @@
     opts = opts || {};
     var log = [];
     var value = handResult.baseValue;
-    log.push(handResult.levelName + ' (' + value + ' de base) contra ' + monster.name + ' (' + monster.hp + ' HP).');
+    log.push(attacker.name + ' combate con ' + handResult.levelName + ' (' + value + ').');
 
     value = classModifierAttack(attacker, value);
     if (opts.useDaga) {
       value += 15;
-      log.push('Daga de Sacrificio: +15 -> ' + value + '. (' + attacker.name + ' pierde 4 HP)');
+      log.push('Daga de Sacrificio +15: ' + value + '. ' + attacker.name + ' pierde 4 HP.');
       attacker.hp = Math.max(0, attacker.hp - 4);
     }
     value = Math.max(1, value);
@@ -107,11 +107,11 @@
     if (vampHeal > 0) {
       attacker.vampHealedThisTurn = (attacker.vampHealedThisTurn || 0) + vampHeal;
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + vampHeal);
-      log.push('Vampirismo (Sanguinario): ' + attacker.name + ' recupera ' + vampHeal + ' HP.');
+      log.push(attacker.name + ' bebe ' + vampHeal + ' HP.');
     }
 
     var win = value >= monster.hp;
-    log.push(win ? (monster.name + ' es derrotado.') : (monster.name + ' resiste (' + value + '/' + monster.hp + ').'));
+    log.push(win ? (monster.name + ' cae.') : (monster.name + ' aguanta: ' + value + ' de ' + monster.hp + '.'));
 
     return { damage: value, win: win, log: log };
   }
@@ -119,14 +119,14 @@
   function resolveHeal(player, handResult) {
     var log = [];
     var value = handResult.baseValue;
-    log.push(handResult.levelName + ' (' + value + ' de curacion base).');
+    log.push(player.name + ' se cura con ' + handResult.levelName + ' (' + value + ').');
 
     value = classModifierHeal(player, value);
-    if (player.classId === 'taumaturgo') log.push('Taumaturgo: x1.5 -> ' + value + '.');
+    if (player.classId === 'taumaturgo') log.push('Taumaturgo ×1,5: ' + value + '.');
 
     var before = player.hp;
     player.hp = Math.min(player.maxHp, player.hp + value);
-    log.push(player.name + ' se cura ' + (player.hp - before) + ' HP (HP: ' + player.hp + '/' + player.maxHp + ').');
+    log.push(player.name + ' recupera ' + (player.hp - before) + ': queda en ' + player.hp + ' HP.');
 
     return { healed: player.hp - before, log: log };
   }

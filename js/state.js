@@ -53,7 +53,7 @@
       isTutorial: false,
       fxQueue: []
     };
-    logMsg(game, 'Duracion ' + duration.name + ': ' + duration.desc);
+    logMsg(game, 'Partida ' + duration.name.toLowerCase() + '. ' + duration.desc);
     return game;
   }
 
@@ -105,7 +105,7 @@
       game.gameOver = true;
       game.winnerId = alive.length === 1 ? alive[0].id : null;
       game.phase = 'gameover';
-      logMsg(game, alive.length === 1 ? (alive[0].name + ' gana la partida.') : 'Todos los jugadores han caido.');
+      logMsg(game, alive.length === 1 ? (alive[0].name + ' gana la partida.') : 'Nadie queda en pie.');
       return true;
     }
     return false;
@@ -117,13 +117,13 @@
       player.phoenixUsed = true;
       player.artifacts = player.artifacts.filter(function (a) { return a !== 'capa'; });
       player.hp = 12;
-      logMsg(game, player.name + ' cae a 0 HP pero la Capa del Fenix lo revive con 12 HP.');
+      logMsg(game, player.name + ' cae a 0 HP, pero vuelve con 12 gracias a la Capa del Fénix.');
       pushFx(game, { type: 'revive', playerId: player.id });
       return false;
     }
     player.alive = false;
     player.hp = 0;
-    logMsg(game, player.name + ' ha sido eliminado.');
+    logMsg(game, player.name + ' cae en la arena.');
     pushFx(game, { type: 'death', playerId: player.id });
     return true;
   }
@@ -186,7 +186,7 @@
            quedarse solo con Sucesos y Monstruos: sin este limite el jugador robaria Sucesos para
            siempre y la pagina se colgaria. Tras una vuelta entera al mazo sin carta jugable, para. */
         if (ctx.dry > player.deck.drawPile.length + player.deck.discardPile.length + 1) {
-          logMsg(game, player.name + ' no tiene mas cartas jugables en su mazo.');
+          logMsg(game, player.name + ' no tiene más cartas jugables en su mazo.');
           break;
         }
         var card = DECK.drawOne(player.deck);
@@ -194,7 +194,7 @@
         ctx.dry += 1;
 
         if (card.kind === 'event') {
-          logMsg(game, player.name + ' roba un Suceso: ' + card.name + '.');
+          logMsg(game, player.name + ' roba un Suceso: ' + D.EVENTS[card.eventId].name + '.');
           pushFx(game, { type: 'event_card', eventId: card.eventId, playerId: player.id });
           player.deck.discardPile.push(card);
           global.VA_EVENTS.apply(game, player, card);
@@ -206,7 +206,7 @@
         if (card.kind === 'monster') {
           if (monstersWait) {
             ambush.push({ card: card, canFlee: true });
-            logMsg(game, player.name + ' roba un Monstruo: ' + card.name + ' espera a que termine de robar.');
+            logMsg(game, player.name + ' roba un monstruo: ' + D.MONSTERS[card.monsterId].name + ' espera a que termine de robar.');
             continue;
           }
           global.VA_MONSTERS.startEncounter(game, player, card, true);
@@ -262,7 +262,7 @@
 
     if (player.classId === 'sanguinario') {
       player.hp = Math.max(0, player.hp - 1);
-      logMsg(game, player.name + ' (Sanguinario) pierde 1 HP al iniciar su turno.');
+      logMsg(game, player.name + ' pierde 1 HP por ser Sanguinario.');
       killOrRevive(game, player);
       if (endTurnIfPlayerDied(game, player)) return;
     }
@@ -275,12 +275,12 @@
         var victim = rivals[Math.floor(Math.random() * rivals.length)];
         if (victim.manoFriaActive) {
           victim.manoFriaActive = false;
-          logMsg(game, victim.name + ' evita el robo del Cleptomano gracias a Mano Fria.');
+          logMsg(game, victim.name + ' evita el robo gracias a Mano Fría.');
         } else {
           var idx = Math.floor(Math.random() * victim.hand.length);
           var stolen = victim.hand.splice(idx, 1)[0];
           player.hand.push(stolen);
-          logMsg(game, player.name + ' (Cleptomano) roba una carta de la mano de ' + victim.name + '.');
+          logMsg(game, player.name + ' le roba una carta a ' + victim.name + '.');
         }
       }
     }
@@ -328,26 +328,26 @@
     var selected = cardIds.map(function (cid) {
       return player.hand.filter(function (c) { return c.id === cid; })[0];
     }).filter(Boolean);
-    if (selected.length === 0) return { ok: false, error: 'Selecciona al menos una carta.' };
+    if (selected.length === 0) return { ok: false, error: 'Elige al menos una carta.' };
 
     var isAlquimista = player.classId === 'alquimista';
     var result = HANDS.evaluateHand(selected, declaredType, isAlquimista);
     if (!result.valid) return { ok: false, error: result.reason };
 
     if (useDaga) {
-      if (!hasUsableLoot(game, player, 'daga')) return { ok: false, error: 'No tienes Daga de Sacrificio disponible.' };
+      if (!hasUsableLoot(game, player, 'daga')) return { ok: false, error: 'No tienes ninguna Daga de Sacrificio que usar.' };
       if (player.hp <= 4) return { ok: false, error: 'No puedes usar la Daga con 4 HP o menos.' };
     }
 
     var log = [];
     if (declaredType === 'attack') {
       var defender = byId(game, targetId);
-      if (!defender || !defender.alive) return { ok: false, error: 'Objetivo invalido.' };
+      if (!defender || !defender.alive) return { ok: false, error: 'Ese rival no se puede atacar.' };
       var atkOut = COMBAT.resolveAttack(player, defender, result, { useDaga: !!useDaga });
       log = atkOut.log;
       pushFx(game, {
         type: 'attack', attackerId: player.id, targetId: defender.id,
-        amount: atkOut.damage, reflect: atkOut.reflect, levelId: result.levelId, levelName: result.levelName
+        amount: atkOut.damage, reflect: atkOut.reflect, vamp: atkOut.vampHeal, daga: !!useDaga, levelId: result.levelId, levelName: result.levelName
       });
       if (useDaga) consumeLoot(player, 'daga');
       killOrRevive(game, defender);
@@ -378,7 +378,7 @@
   function passAction(game, playerId) {
     var player = byId(game, playerId);
     if (!player || !isActorNow(game, playerId, 'action')) return;
-    logMsg(game, player.name + ' pasa sin jugar una mano.');
+    logMsg(game, player.name + ' pasa.');
     game.phase = 'end_of_turn';
   }
 
@@ -387,11 +387,11 @@
     if (!player || !isActorNow(game, playerId, 'end_of_turn')) return { ok: false, error: 'No es el momento.' };
     var card = player.hand.filter(function (c) { return c.id === cardId; })[0];
     if (!card) return { ok: false, error: 'Carta no encontrada.' };
-    if (!isCardLoose(player.hand, card)) return { ok: false, error: 'Esa carta forma parte de una mano posible.' };
+    if (!isCardLoose(player.hand, card)) return { ok: false, error: 'Esa carta forma pareja: no se puede vender.' };
     player.hand = player.hand.filter(function (c) { return c.id !== cardId; });
     player.deck.discardPile.push(card);
     player.coins += card.value;
-    logMsg(game, player.name + ' descarta una carta suelta (valor ' + card.value + ') por ' + card.value + ' Monedas de Arena.');
+    logMsg(game, player.name + ' vende una carta suelta por ' + D.monedas(card.value) + '.');
     return { ok: true };
   }
 
@@ -412,22 +412,22 @@
    */
   function activateLoot(game, playerId, lootId) {
     var player = byId(game, playerId);
-    if (!player) return { ok: false, error: 'Jugador invalido.' };
+    if (!player) return { ok: false, error: 'Jugador no válido.' };
     if (!currentPlayer(game) || currentPlayer(game).id !== playerId) {
-      return { ok: false, error: 'Solo puedes usar Botin en tu propio turno.' };
+      return { ok: false, error: 'Solo puedes usar botín en tu turno.' };
     }
-    if (game.pending) return { ok: false, error: 'Primero resuelve la decision pendiente.' };
+    if (game.pending) return { ok: false, error: 'Primero resuelve la decisión pendiente.' };
     if (!hasUsableLoot(game, player, lootId)) {
-      return { ok: false, error: 'No tienes esa carta de Botin disponible (o esta bloqueada por Niebla de Guerra).' };
+      return { ok: false, error: game.flags.nieblaTurnsLeft > 0 ? 'Niebla de Guerra: nadie puede usar botín esta ronda.' : 'Ya no tienes ese botín.' };
     }
 
     if (lootId === 'mano_fria') {
       consumeLoot(player, lootId);
       player.manoFriaActive = true;
-      logMsg(game, player.name + ' activa Mano Fria: protegida contra el proximo robo de un rival.');
+      logMsg(game, player.name + ' activa Mano Fría: el próximo robo de un rival fallará.');
       game.lastCancelable = {
         ownerId: playerId,
-        label: 'Mano Fria de ' + player.name,
+        label: 'Mano Fría de ' + player.name,
         stillValid: function () { return player.manoFriaActive; },
         undo: function () { player.manoFriaActive = false; }
       };
@@ -437,7 +437,7 @@
     if (lootId === 'espejo_roto') {
       consumeLoot(player, lootId);
       player.espejoRotoActive = true;
-      logMsg(game, player.name + ' activa Espejo Roto: reflejara el proximo ataque recibido al 50%.');
+      logMsg(game, player.name + ' activa Espejo Roto: devolverá la mitad del próximo ataque.');
       game.lastCancelable = {
         ownerId: playerId,
         label: 'Espejo Roto de ' + player.name,
@@ -448,39 +448,39 @@
     }
 
     if (lootId === 'transfusion') {
-      if (player.hp <= 6) return { ok: false, error: 'No puedes usar Transfusion Prohibida con 6 HP o menos.' };
+      if (player.hp <= 6) return { ok: false, error: 'No puedes usar la Transfusión con 6 HP o menos.' };
       consumeLoot(player, lootId);
       player.hp = Math.max(0, player.hp - 6);
-      logMsg(game, player.name + ' usa Transfusion Prohibida: pierde 6 HP para robar 3 cartas.');
+      logMsg(game, player.name + ' usa Transfusión Prohibida: pierde 6 HP y roba 3 cartas.');
       killOrRevive(game, player);
       if (endTurnIfPlayerDied(game, player)) return { ok: true };
       drawLoop(game, player, player.hand.length + 3, 'none');
       return { ok: true };
     }
 
-    return { ok: false, error: 'Esa carta de Botin no se activa manualmente.' };
+    return { ok: false, error: 'Ese botín no se activa a mano.' };
   }
 
   /* Yep!: cancela la ultima Mano Fria o Espejo Roto armados por un rival (la Transfusion se
      resuelve al instante y no se puede cancelar; ver README). */
   function useYep(game, playerId) {
     var player = byId(game, playerId);
-    if (!player) return { ok: false, error: 'Jugador invalido.' };
+    if (!player) return { ok: false, error: 'Jugador no válido.' };
     if (!hasUsableLoot(game, player, 'yep')) {
-      return { ok: false, error: 'No tienes Yep! disponible (o esta bloqueado por Niebla de Guerra).' };
+      return { ok: false, error: game.flags.nieblaTurnsLeft > 0 ? 'Niebla de Guerra: nadie puede usar botín esta ronda.' : 'No tienes ningún ¡Yep!' };
     }
     if (!game.lastCancelable || !game.lastCancelable.stillValid()) {
       game.lastCancelable = null;
-      return { ok: false, error: 'No hay ninguna accion cancelable en este momento.' };
+      return { ok: false, error: 'Ahora no hay nada que cancelar.' };
     }
     if (game.lastCancelable.ownerId === playerId) {
-      return { ok: false, error: 'No puedes cancelar tu propia carta con Yep!.' };
+      return { ok: false, error: 'No puedes cancelar tu propio botín.' };
     }
     consumeLoot(player, 'yep');
     var label = game.lastCancelable.label;
     game.lastCancelable.undo();
     game.lastCancelable = null;
-    logMsg(game, player.name + ' usa Yep! y cancela: ' + label + '.');
+    logMsg(game, '¡Yep! ' + player.name + ' cancela: ' + label + '.');
     return { ok: true };
   }
 

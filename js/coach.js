@@ -1,69 +1,57 @@
-/* Texto de pistas del Modo Tutorial. Funciones puras: reciben el estado real (mano,
-   fase, seleccion actual en la interfaz) y devuelven que decirle al jugador humano
-   ahora mismo. No usan un guion fijo porque el mazo es aleatorio en cada partida. */
+/* Pistas del buho en la partida de practica. Funciones puras: reciben el estado real (mano, fase,
+   seleccion actual) y devuelven que decirle al jugador ahora mismo. No siguen un guion fijo porque
+   el mazo es aleatorio en cada partida. Cortas: en un telefono caben en una columna estrecha. */
 (function (global) {
   'use strict';
 
-  function actionHint(hasHandCards, ui) {
-    if (!hasHandCards) return 'No tienes cartas en mano. Pulsa "Pasar sin jugar" para seguir.';
-    if (ui.selectedCount === 0) {
-      return 'Toca una o mas cartas (el numero morado sobre una carta te dice cuantas tienes de ese mismo valor). En cuanto elijas alguna, aqui abajo aparecera en vivo que jugada formarian como Ataque y como Curacion.';
-    }
-    if (!ui.declaredType) {
-      return 'Mira el recuadro de arriba: te muestra que mano formarian tus cartas elegidas en Ataque y en Curacion. Pulsa el boton que corresponda a la que te convenga.';
-    }
-    if (ui.declaredType === 'attack' && !ui.hasTarget) {
-      return 'Ahora elige a que rival vas a atacar.';
-    }
-    return 'Listo. Pulsa "Confirmar jugada".';
+  /* sel: { elegidas: n, ataque: bool, cura: bool } */
+  function actionHint(hayCartas, sel) {
+    if (!hayCartas) return 'No te quedan cartas. Toca «Pasar».';
+    if (!sel.elegidas) return 'Toca una o más cartas. Varias iguales pegan mucho más que una.';
+    if (sel.ataque && sel.cura) return 'Has mezclado colores. Solo cuenta uno: el otro se pierde.';
+    if (sel.ataque) return 'El botón dice el daño exacto. Prueba a añadir cartas y verás cómo cambia.';
+    if (sel.cura) return 'El botón dice cuánta vida recuperas. No puedes pasar de tu máximo.';
+    return 'Esas cartas no sirven juntas.';
   }
 
-  function endOfTurnHint(hasLooseCards) {
-    if (hasLooseCards) {
-      return 'Puedes tocar tus cartas sueltas para convertirlas en Monedas de Arena, o pulsar "Terminar turno" para seguir sin hacerlo.';
-    }
-    return 'No te quedan cartas sueltas para convertir en Monedas. Pulsa "Terminar turno".';
+  function endOfTurnHint(haySueltas) {
+    return haySueltas
+      ? 'Cada carta suelta que vendes da su número en monedas, para la Tienda.'
+      : 'Las parejas no se venden. Guárdalas para el próximo turno.';
   }
 
-  function monsterHint(pend, fightMode, selectedCount, canFight, woundsStay) {
-    if (!fightMode) {
-      if (canFight === false) {
-        return 'No tienes ninguna carta de ataque (negra) en la mano, asi que no puedes combatir: solo queda "Huir".';
-      }
-      var flee = pend.canFlee
-        ? '"Huir" te da una penalizacion fija pero segura.'
-        : 'Esta vez el efecto que lo desencadeno no te deja huir: tendras que combatir.';
-      if (woundsStay && pend.canFlee) {
-        flee = 'Si no lo matas, la penalizacion es la misma que huir, pero el dano que le hagas se queda para la proxima vez: casi siempre conviene combatir.';
-      }
-      return '¡Un monstruo (' + pend.hp + ' HP)! "Combatir" usa las cartas de tu mano contra el. ' + flee;
+  /* prevision: { damage, win } de las cartas elegidas, o null. */
+  function monsterHint(pend, elegidas, puedeCombatir, quedaHerido, prevision) {
+    if (!puedeCombatir) return 'Sin cartas negras no se puede combatir. Te toca huir.';
+    if (prevision && prevision.win) return '¡Con eso cae! Ganas una recompensa y se abre la Tienda.';
+    if (prevision) {
+      return quedaHerido
+        ? 'No cae, pero la herida se queda: la próxima vez tendrá menos vida.'
+        : 'No llega. Perder cuesta lo mismo que huir, y además gastas las cartas.';
     }
-    if (selectedCount === 0) return 'Selecciona tus mejores cartas de Ataque (negras) de la mano para combatir.';
-    return 'Pulsa "Confirmar ataque" para atacar al monstruo con esas cartas.';
+    if (!pend.canFlee) return 'Esta vez no puedes huir. Elige tus mejores cartas negras.';
+    return quedaHerido
+      ? 'Huir y perder cuestan lo mismo, así que casi siempre conviene pegarle.'
+      : 'Elige cartas negras para ver si te alcanza. Si no, huye.';
   }
 
   function shopHint() {
-    return 'Puedes comprar Botin (un solo uso) o Artefactos (permanentes, maximo 3) con tus Monedas de Arena. Cuando termines, pulsa "termina de comprar".';
+    return 'El botín se gasta al usarlo; los artefactos duran toda la partida, y solo caben tres.';
   }
 
   function mercadoHint() {
-    return 'Elige una carta de tu mano: se la vas a pasar a tu vecino de la izquierda.';
+    return 'Pasa la que menos te sirva: mejor una suelta que romper una pareja.';
   }
 
   function azazelHint() {
-    return 'Elige tu recompensa: HP maximo permanente para siempre, o cartas de botin/artefactos al azar.';
+    return 'La vida extra es segura. El botín, a suerte.';
   }
 
-  function wandererHint(canFeed, chosenTotal, need, coinsAtRisk, bite) {
-    var penalty = coinsAtRisk > 0 ? 'perder ' + coinsAtRisk + ' Monedas' : 'recibir una mordida (-' + bite + ' HP)';
-    if (!canFeed) {
-      return 'Tu mano no suma ' + need + ', asi que no puedes alimentarlo: pulsa "No me alcanza". Te tocara ' + penalty + '.';
-    }
-    if (chosenTotal === 0) {
-      return 'Decide: darle cartas que sumen ' + need + ' o mas (ya no podras jugarlas este turno) o negarte y ' + penalty + '. Si lo alimentas, conviene usar cartas sueltas que no formen pareja.';
-    }
-    if (chosenTotal < need) return 'Llevas ' + chosenTotal + ' de ' + need + '. Elige mas cartas.';
-    return 'Ya alcanza (' + chosenTotal + '). Pulsa "Darle de comer".';
+  function wandererHint(posible, total, necesita, monedas, mordida) {
+    if (!posible) return monedas ? 'No te alcanza para darle de comer. Se llevará monedas.' : 'No te alcanza. Muerde, pero nunca mata.';
+    if (!total) return 'Las cartas que le des no las podrás jugar este turno. Mejor las sueltas.';
+    if (total < necesita) return 'Aún faltan ' + (necesita - total) + '.';
+    return 'Ya alcanza.';
   }
 
   global.VA_COACH = {
